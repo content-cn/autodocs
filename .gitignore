@@ -14,3 +14,6 @@ wheels/
 
 # The ShopLite repository we run AutoDocs against
 shoplite/
+
+# Per-branch working copies made by the agent
+.work/

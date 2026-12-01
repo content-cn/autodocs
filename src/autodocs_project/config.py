@@ -38,3 +38,12 @@ PROJECT_ROOT = next(
 SHOPLITE_REPO = PROJECT_ROOT / "shoplite"
 WORK_ROOT = PROJECT_ROOT / ".work"
 RUNS_DIR = PROJECT_ROOT / "runs"
+
+# NEW (Session 4): the retry policy and the per-call output cap, in one place. The SDK retries
+# these status codes with exponential back-off; 400 (bad request) and 429 (quota) are
+# deliberately NOT on the list.
+RETRY_STATUS_CODES = [408, 500, 502, 503, 504]
+RETRY_ATTEMPTS = 3  # including the first call
+REQUEST_TIMEOUT_S = 60  # per attempt: the worst case is about 3 x 60 s plus back-off
+MAX_RATE_LIMIT_WAIT_S = 60  # wait out a per-minute 429 only if Google asks for less than this
+MAX_OUTPUT_TOKENS = 4096  # hard cap per call; the model never sees it
