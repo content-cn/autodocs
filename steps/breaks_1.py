@@ -1,60 +1,35 @@
-"""Step 11: break show_line on purpose, without a model: what does code catch?"""
+"""Step 11: break it on purpose: an empty function the contract lets through."""
 
-import json
+# On feat/review-moderation, score_review_text has the body `...` and its
+# docstring was deleted. The first runs below are recorded answers from
+# the step-2 contract (no body field); no model is called here.
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from writeup_1 import FunctionNote, Writeup
 
-from practice_tools_2 import show_line
-from tools_3 import Tool, run_tool
+RECORDED = [
+    "Placeholder function for scoring review text using a moderation model.",
+    "Stub function for scoring review text with a moderation model.",
+]
 
-tools = {"show_line": Tool.from_function(show_line)}
-
-# What the model reads: generated from the signature.
-print("schema the model reads:")
-print(json.dumps(tools["show_line"].args_model.model_json_schema(), indent=1))
-
-# Break 1: the wrong type. Strict mode refuses the string "1" for
-# an int, and a missing field is refused too.
-print(
-    "\n1. wrong type, strict:",
-    run_tool(tools, "show_line", {"path": "app/utils.py", "line_number": "1"}),
-)
-print("   missing field:", run_tool(tools, "show_line", {"path": "app/utils.py"}))
-
-
-# The same arguments without strict=True, for comparison.
-class LaxArgs(BaseModel):
-    """The same arguments without strict mode, for comparison."""
-
-    model_config = ConfigDict(extra="ignore")
-    path: str
-    line_number: int
-
-
-print(
-    "   wrong type, lax: accepted as",
-    LaxArgs.model_validate({"path": "app/utils.py", "line_number": "1"}),
-)
-try:
-    LaxArgs.model_validate({"path": 5, "line_number": 1})
-except ValidationError as exc:
-    print("   lax still refuses a number for a string:", exc.errors()[0]["msg"])
-
-
-# Break 2: no type hint. Without a hint there is no schema.
-def show_line_no_hint(path, line_number: int) -> str:
-    """Return one line of a file under practice/."""
-    return ""
-
-
-try:
-    Tool.from_function(show_line_no_hint)
-except TypeError as exc:
-    print("\n2. no type hint:", exc)
-
-# Break 3: the wrong description. The arguments are valid, so
-# nothing is caught: line 0 is a number like any other.
-print(
-    "\n3. wrong description: valid arguments, so nothing is caught:",
-    run_tool(tools, "show_line", {"path": "app/utils.py", "line_number": 0}),
-)
+for run, sentence in enumerate(RECORDED, start=1):
+    writeup = Writeup(
+        title="feat(reviews): flag and hide reviews",
+        summary="Reviews can be flagged and hidden.",
+        changes=["a flag endpoint", "a hidden-reviews list"],
+        functions=[
+            FunctionNote(
+                path="shoplite/services/reviews.py",
+                function="score_review_text",
+                what_it_does=sentence,
+                docstring_updated=False,
+            )
+        ],
+        release_note="Customers can flag reviews.",
+        could_not_determine=[],  # the model did not list it
+    )
+    note = writeup.functions[0]
+    # The answer fits the contract. Can code tell the function is empty?
+    print(f"run {run}: contract accepted it")
+    print(f"  what_it_does: {note.what_it_does}")
+    print(f"  could_not_determine: {writeup.could_not_determine}")
+    print(f"  is there a field to check? {hasattr(note, 'body')}")

@@ -33,9 +33,7 @@ class Tool:
                 raise TypeError(
                     f"{function.__name__}: argument '{name}' needs a type hint"
                 )
-            default = (
-                ... if param.default is inspect.Parameter.empty else param.default
-            )
+            default = ... if param.default is inspect.Parameter.empty else param.default
             fields[name] = (param.annotation, default)
         args_model = create_model(
             f"{function.__name__}_args", __base__=StrictArgs, **fields
@@ -54,20 +52,14 @@ def run_tool(tools: dict[str, Tool], name: str, args: dict) -> dict:
     """Validate the arguments, run the tool, and return a result for the model."""
     tool = tools.get(name)
     if tool is None:
-        return {
-            "error": f"there is no tool called {name}; available: {sorted(tools)}"
-        }
+        return {"error": f"there is no tool called {name}; available: {sorted(tools)}"}
 
     # model_validate checks the dictionary against the model.
     try:
         valid = tool.args_model.model_validate(args)
     except ValidationError as exc:
-        problems = [
-            f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()
-        ]
-        return {
-            "error": f"invalid arguments for {name}: {'; '.join(problems)}"
-        }
+        problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
+        return {"error": f"invalid arguments for {name}: {'; '.join(problems)}"}
 
     # Only now does the function run.
     return {"result": tool.function(**valid.model_dump())}

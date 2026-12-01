@@ -5,8 +5,9 @@ from typing import Any, Protocol
 
 from google import genai
 from google.genai import types
+from pydantic import BaseModel
 
-from config import API_KEY, MODEL_NAME, PRICES_USD_PER_MILLION
+from autodocs_project.config import API_KEY, MODEL_NAME, PRICES_USD_PER_MILLION
 
 
 @dataclass
@@ -68,10 +69,15 @@ class ModelClient(Protocol):
 
     model: str
 
+    # CHANGED: an optional output schema for the final answer.
     def reply(
-        self, system: str, history: list[Message], tools: list
+        self,
+        system: str,
+        history: list[Message],
+        tools: list,
+        output_schema: type[BaseModel] | None = None,
     ) -> ModelReply:
-        """Send the conversation (and the tools on offer) and return the model's next turn."""
+        """Send the conversation and the tools; with output_schema, the answer must fit it."""
         ...
 
     def count_tokens(self, history: list[Message]) -> int:
@@ -84,8 +90,7 @@ def cost_usd(model: str, usage: Usage) -> float:
     """Cost of the usage at the published rates."""
     price = PRICES_USD_PER_MILLION[model]
     return (
-        usage.input_tokens * price["input"]
-        + usage.output_tokens * price["output"]
+        usage.input_tokens * price["input"] + usage.output_tokens * price["output"]
     ) / 1e6
 
 
@@ -126,9 +131,7 @@ class GeminiClient:
                 contents.append(types.Content(role="user", parts=parts))
             else:
                 contents.append(
-                    types.Content(
-                        role="user", parts=[types.Part(text=message.text)]
-                    )
+                    types.Content(role="user", parts=[types.Part(text=message.text)])
                 )
         return contents
 
@@ -148,8 +151,13 @@ class GeminiClient:
         ]
         return [types.Tool(function_declarations=declarations)]
 
+    # CHANGED: an optional output schema for the final answer.
     def reply(
-        self, system: str, history: list[Message], tools: list
+        self,
+        system: str,
+        history: list[Message],
+        tools: list,
+        output_schema: type[BaseModel] | None = None,
     ) -> ModelReply:
         """Send the conversation and tools to Gemini and return its next turn."""
         config = types.GenerateContentConfig(
@@ -162,6 +170,12 @@ class GeminiClient:
                 disable=True
             ),
         )
+        # NEW: ask for JSON in the schema's shape.
+        if output_schema is not None:
+            # The final answer must be JSON that fits the
+            # pydantic model.
+            config.response_mime_type = "application/json"
+            config.response_schema = output_schema
         response = self.client.models.generate_content(
             model=self.model,
             contents=self.to_contents(history),
@@ -180,21 +194,16 @@ class GeminiClient:
             if part.function_call
         ]
         text = "".join(
-            part.text
-            for part in content.parts or []
-            if part.text and not part.thought
+            part.text for part in content.parts or [] if part.text and not part.thought
         )
 
         # Read the token counts.
         meta = response.usage_metadata
         usage = Usage(
             meta.prompt_token_count or 0,
-            (meta.candidates_token_count or 0)
-            + (meta.thoughts_token_count or 0),
+            (meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0),
         )
-        message = Message(
-            role="model", text=text, tool_calls=calls, raw=content
-        )
+        message = Message(role="model", text=text, tool_calls=calls, raw=content)
         return ModelReply(text, calls, usage, message)
 
     # Ask the provider to count tokens before sending. It
@@ -207,7 +216,20 @@ class GeminiClient:
 
 
 if __name__ == "__main__":
-    # The round trip with results is exercised by the agent loop.
-    # This file is the finished model interface.
-    client: ModelClient = GeminiClient(API_KEY, MODEL_NAME)
-    print(client.model, "ready")
+    # One call with an output schema and no tools: the reply is JSON in
+    # the shape of FunctionNote, and our code checks it.
+    from autodocs_project.writeup import FunctionNote
+
+    code = (
+        "def total(prices: list[float]) -> float:\n    return round(sum(prices), 2)\n"
+    )
+    client = GeminiClient(API_KEY, MODEL_NAME)
+    reply = client.reply(
+        "Describe the function you are shown.",
+        [Message(role="user", text=f"path: shop/cart.py\n\n{code}")],
+        [],
+        FunctionNote,
+    )
+    print(reply.text)
+    print(FunctionNote.model_validate_json(reply.text).function)
+    print(reply.usage)

@@ -1,10 +1,11 @@
-"""Step 6: offer tools to the model, and read the calls it asks for."""
+"""The model interface: every model call goes through ModelClient, so providers can be swapped."""
 
-from dataclasses import dataclass, field  # NEW: field
-from typing import Any, Protocol  # NEW: Any
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 from google import genai
 from google.genai import types
+from pydantic import BaseModel
 
 from config import API_KEY, MODEL_NAME, PRICES_USD_PER_MILLION
 
@@ -23,7 +24,7 @@ class Usage:
         self.output_tokens += other.output_tokens
 
 
-# NEW: one call the model asks for. id ties a result to its call.
+# One call the model asks for. id ties a result to its call.
 @dataclass
 class ToolCall:
     """One tool the model asked us to run."""
@@ -33,7 +34,7 @@ class ToolCall:
     args: dict[str, Any]
 
 
-# NEW: one entry in the conversation. Before this, a message was a dict with
+# One entry in the conversation. Before this, a message was a dict with
 # a role and some text; a model turn can now hold tool calls too.
 @dataclass
 class Message:
@@ -50,7 +51,7 @@ class Message:
     raw: Any = None
 
 
-# CHANGED: a reply now carries tool calls and its own message.
+# A reply carries tool calls and its own message.
 @dataclass
 class ModelReply:
     """What came back from one model call."""
@@ -68,11 +69,15 @@ class ModelClient(Protocol):
 
     model: str
 
-    # CHANGED: the history is Messages, and the tools on offer go in.
+    # CHANGED: an optional output schema for the final answer.
     def reply(
-        self, system: str, history: list[Message], tools: list
+        self,
+        system: str,
+        history: list[Message],
+        tools: list,
+        output_schema: type[BaseModel] | None = None,
     ) -> ModelReply:
-        """Send the conversation (and the tools on offer) and return the model's next turn."""
+        """Send the conversation and the tools; with output_schema, the answer must fit it."""
         ...
 
     def count_tokens(self, history: list[Message]) -> int:
@@ -103,15 +108,37 @@ class GeminiClient:
         self.model = model
         self.client = genai.Client(api_key=api_key)
 
-    # CHANGED: the conversation is a list of Message objects.
+    # CHANGED: model turns and tool results go back too.
     def to_contents(self, history: list[Message]) -> list[types.Content]:
-        """Convert our messages into Gemini Content objects (user text only, for now)."""
-        return [
-            types.Content(role="user", parts=[types.Part(text=m.text)])
-            for m in history
-        ]
+        """Convert our messages into Gemini Content objects."""
+        contents = []
+        for message in history:
+            if message.role == "model":
+                # The raw turn keeps Gemini's thought signatures,
+                # which it requires back.
+                contents.append(message.raw)
+            elif message.role == "tool":
+                # Every result for one model turn goes back
+                # together, in one message. The id ties each
+                # result to the call that asked for it.
+                parts = [
+                    types.Part(
+                        function_response=types.FunctionResponse(
+                            id=r["id"], name=r["name"], response=r["result"]
+                        )
+                    )
+                    for r in message.tool_results
+                ]
+                contents.append(types.Content(role="user", parts=parts))
+            else:
+                contents.append(
+                    types.Content(
+                        role="user", parts=[types.Part(text=message.text)]
+                    )
+                )
+        return contents
 
-    # NEW: describe our tools in Gemini's format: a name, a
+    # Describe our tools in Gemini's format: a name, a
     # description and a JSON schema for each.
     def to_tools(self, tools: list) -> list[types.Tool]:
         """Describe our tools to Gemini: name, description and JSON schema."""
@@ -127,9 +154,13 @@ class GeminiClient:
         ]
         return [types.Tool(function_declarations=declarations)]
 
-    # CHANGED: send the tools; read back the calls.
+    # CHANGED: an optional output schema for the final answer.
     def reply(
-        self, system: str, history: list[Message], tools: list
+        self,
+        system: str,
+        history: list[Message],
+        tools: list,
+        output_schema: type[BaseModel] | None = None,
     ) -> ModelReply:
         """Send the conversation and tools to Gemini and return its next turn."""
         config = types.GenerateContentConfig(
@@ -142,6 +173,12 @@ class GeminiClient:
                 disable=True
             ),
         )
+        # NEW: ask for JSON in the schema's shape.
+        if output_schema is not None:
+            # The final answer must be JSON that fits the
+            # pydantic model.
+            config.response_mime_type = "application/json"
+            config.response_schema = output_schema
         response = self.client.models.generate_content(
             model=self.model,
             contents=self.to_contents(history),
@@ -187,24 +224,21 @@ class GeminiClient:
 
 
 if __name__ == "__main__":
-    from practice_tools_1 import count_lines
-    from tools_3 import Tool
+    # One call with an output schema and no tools: the reply is JSON in
+    # the shape of FunctionNote, and our code checks it.
+    from writeup_1 import FunctionNote
 
-    client: ModelClient = GeminiClient(API_KEY, MODEL_NAME)
-
-    # One question, with count_lines on offer. The tool is
-    # never run in this step.
-    reply = client.reply(
-        "Answer questions about files by calling the tools you are given.",
-        [
-            Message(
-                role="user",
-                text="How many lines are in app/main.py and app/utils.py?",
-            )
-        ],
-        [Tool.from_function(count_lines)],
+    code = (
+        "def total(prices: list[float]) -> float:\n"
+        "    return round(sum(prices), 2)\n"
     )
-    print("text:", repr(reply.text))
-    for call in reply.tool_calls:
-        print("call:", call.name, call.args)
+    client = GeminiClient(API_KEY, MODEL_NAME)
+    reply = client.reply(
+        "Describe the function you are shown.",
+        [Message(role="user", text=f"path: shop/cart.py\n\n{code}")],
+        [],
+        FunctionNote,
+    )
+    print(reply.text)
+    print(FunctionNote.model_validate_json(reply.text).function)
     print(reply.usage)
