@@ -1,176 +1,207 @@
-# Session 2 storyline: giving the agent tools
+# Session 3 storyline: output your code can trust
 
-Session 1 ended with a loop that can think but cannot look at anything.
-Session 2 gives it **tools**. Each step below exists because the step before
-it left a problem or a missing piece. Run every file from this folder:
-`uv run python <file>.py`. Model name and API key always come from `config.py`.
+Session 2 ended with a loop that can use tools, but only on a practice
+folder, and whose final answer is prose written for a person.
+Session 3 gives AutoDocs its real job: document a real branch of ShopLite,
+and answer in a shape that code can check. Each step below exists because
+the step before it left a problem or a missing piece. Run every file from
+this folder: `uv run python <file>.py`. Model name, API key and folders
+always come from `config.py`.
 
-## The starting point (Session 1, kept as it was)
+## The starting point (Session 2, kept as it was)
 
-Three files in this folder are the finished Session 1 build, and every
-Session 2 step builds on them:
+Four files in this folder are the finished Session 2 build, and every
+Session 3 step builds on them:
 
-- `config.py`: the API key, the model name and the prices (Session 2 adds one line, `PRACTICE_ROOT`).
-- `llm.py`: the Session 1 model interface (`GeminiClient`, text in and text out).
-- `agent.py`: the Session 1 loop (`ASK:` / `ANSWER:`, done check with an honest exit, step cap).
+- `config.py`: the API key, the model name and the prices. Session 3 changes it in three ways: a missing key no longer stops the import (the command line checks it), `PRACTICE_ROOT` is gone with the practice tools, and four lines are new (`PROJECT_ROOT`, `SHOPLITE_REPO`, `WORK_ROOT`, `RUNS_DIR`).
+- `llm.py`: the Session 2 model interface (`GeminiClient`, tool calls and tool results).
+- `tools.py`: the Session 2 tool (`Tool.from_function`, `StrictArgs`, `run_tool`). It stays as it is.
+- `agent.py`: the Session 2 loop (`run_loop`). Its demo for the practice folder is removed, because the practice tools are retired in this session.
 
-The numbered files are Session 2 only. Numbering restarts at 1 for each
-family: `agents_N.py` (the loop), `llm_N.py` (the model interface),
-`tools_N.py` (the tool), `practice_tools_N.py` and `breaks_N.py`. The
-story below says in which order to read and run them. The finished
-files are copied into `src/autodocs_project/` as `tools.py`, `llm.py`,
-`practice_tools.py` and `agent.py` (with `config.py`), and the imports are
-renamed to those package names.
+The numbered files are Session 3 only. Numbering restarts at 1 for each
+family: `prose_N.py`, `writeup_N.py` (the contract), `llm_N.py` (the model
+interface), `ast_N.py`, `repo_tools_N.py` (the workspace and the three real
+tools), `agents_N.py` (the loop), `breaks_N.py`, and `cli_N.py`.
+The story below says in which order to read and run them. The finished
+files are copied into `src/autodocs_project/` as `llm.py` (from `llm_1.py`),
+`writeup.py` (from `writeup_2.py`), `repo_tools.py` (from `repo_tools_5.py`),
+`agent.py` (from `agents_1.py`), and `cli.py` (from `cli_3.py`), next to `config.py` and `tools.py`, and the imports are
+renamed to those package names. `practice_tools.py` leaves the package.
 
 ## Theory used in this session
 
-**Tool (function calling).** The model cannot run code. It can only reply
-with a request: "call `count_lines` with `path='app/main.py'`". A tool call has
-four parts: the **declaration** (name, description and argument schema we show
-the model), the **call** (the model's request, which is only data), the
-**result** (what our code returns after running the function) and the **next
-turn** (the model reads the result and answers or asks again). The model sees
-the declaration and the results; **our code** runs the function.
+**Output contract.** A typed schema for an agent's final answer: field
+names, types, which fields are required, and a description of each. The
+model is asked to answer in that shape (structured output), and our code
+checks the answer before using it. The provider enforces the **shape**;
+only our code and a person can check the **content**. Uncertainty gets
+its own required field, because a word inside a sentence is not something
+code can check.
+
+**Workspace.** An agent that changes files does it in a fresh clone of the
+repository, under `.work/`, never in the original. It proposes; a person applies.
 
 ---
 
-## Step 1 · `agents_1.py`: the loop with no tools
-1. **What we build.** We start from Session 1's finished loop (`agent.py`)
-   and ask it something only the repository can answer: what a branch changed.
-2. **Theory.** An agent loop that cannot act can only think about what it was
-   given. To learn something new, the model needs our code to run something
-   real and bring the result back.
-6. **Problem.** The model asks a question (`ASK:`), the only reply our code has
-   is a sentence we wrote in advance, so it answers "I do not have access". We
-   need a way for the model to ask for real work, and for our code to do it.
+## Step 1 · `prose_1.py`: parse the prose
+1. **What we build.** A parser for the loop's pull request description,
+   written with a regular expression, and run on three real answers the loop gave.
+2. **Theory.** AutoDocs' next job needs the list of functions a branch
+   changes, in code. The loop already writes a good description, so the
+   obvious move is to read the functions out of it. A regular expression
+   (`re`) is a pattern that matches text, so we write one for the layout we saw.
+6. **Problem.** It finds 4 of 4 on the answer it was written from, then 0 on
+   the next branch (the functions sat under section headings), then 0 on a
+   rerun of the first branch (the brackets were gone). Nothing crashed: a
+   parser for prose fails silently, and an empty list looks exactly like a
+   branch with no changes. Code needs a contract, not a guess about the format.
 
-## Step 2 · `tools_1.py`: a typed function describes itself
-1. **What we build.** The first half of a tool: what the model will be shown.
-2. **Theory.** The model needs a name, a description and the shape of the
-   arguments. A Python function already has all three: the name, the
-   docstring, and the type hints. pydantic's `create_model` turns the hints into
-   a JSON Schema, so we never write the schema by hand or type anything twice.
-6. **Problem.** This only prints a schema. We need something reusable that holds
-   the name, description, schema and the function together, and that is strict.
+## Step 2 · `writeup_1.py`: the contract
+1. **What we build.** `FunctionNote` (one changed function) and `Writeup` (the
+   whole answer), as pydantic models.
+2. **Theory.** The answer's shape is written once, in code, where both the
+   model (through the schema) and our checks can use it. `Field(description=...)`
+   becomes part of the JSON schema, so the model reads it, just as it reads a
+   tool's docstring. With no default a field is required, so a missing field
+   is an error we see. `could_not_determine` is Session 1's honest exit, now a
+   box in the form.
+6. **Problem.** The contract exists only in our code. The model has not been
+   asked to answer in it yet.
 
-## Step 3 · `tools_2.py`: the `Tool` class
-1. **What we build.** `Tool.from_function(fn)`: one typed function in, one tool out.
-2. **Theory.** A `@classmethod` is a second way to build an object. `StrictArgs`
-   forbids extra fields and refuses silent conversions (`"1"` to `1`), because a
-   model's arguments are untrusted input. A function with no type hint or no
-   docstring cannot be described, so it is refused **when the tool is built**.
-6. **Problem.** The tool is described, but nothing checks the arguments the model
-   sends or runs the function. We need a safe way to run it.
+## Step 3 · `llm_1.py`: ask Gemini for that shape
+1. **What we build.** The model interface gets an optional `output_schema`
+   argument on `reply`.
+2. **Theory.** With a schema, the request asks Gemini for JSON
+   (`response_mime_type`) in the schema's shape (`response_schema`), and the
+   SDK turns the pydantic class into JSON Schema. The reply is still text.
+   Our code loads it with `model_validate_json`, and that decides whether the
+   answer counts. The provider does not promise the content is true.
+6. **Problem.** The model can now answer in the contract. It still has nothing
+   to read: the loop has no tool that looks at a real branch.
 
-## Step 4 · `tools_3.py`: check first, run second
-1. **What we build.** `run_tool(tools, name, args)`.
-2. **Theory.** The arguments come from the model, so they are checked before
-   the function runs. If they are wrong, nothing runs and the error text goes
-   back to the model as the tool's result: it can read it and try again. An
-   unknown tool name is handled the same way. The loop never crashes on a bad call.
-6. **Problem.** Our tools so far return fixed numbers. We need tools that really
-   read something, without being able to read everything.
+## Step 4 · `ast_1.py`: Python reads Python
+1. **What we build.** A warm-up, unrelated to AutoDocs: find a function and its
+   docstring with the standard library.
+2. **Theory.** `ast.parse` turns source code into a tree, so code can find a
+   function and read or edit its docstring without regular expressions. The
+   tools in the next steps use the same calls.
+6. **Problem.** Nothing here touches a repository yet. Next, a safe place to work.
 
-## Step 5 · `practice_tools_1.py`: two real tools
-1. **What we build.** `count_lines` and `list_directory`, which read only the
-   `practice/` folder (kept outside `steps/`, like the ShopLite repo).
-2. **Theory.** A tool that reads files must stay inside its workspace: `safe_path`
-   resolves the path and refuses it if it points outside `practice/`. A missing
-   file returns `-1` or an empty list for now (Session 4 replaces this with proper
-   error results).
-6. **Problem.** We have tools, but the model interface (`llm.py`, Session 1)
-   can only send text and read text. It cannot offer tools or read a call back.
+## Step 5 · `repo_tools_1.py`: a workspace, a safe copy
+1. **What we build.** A `Workspace` class: a fresh `git clone` of the target
+   repository, at the branch, under `.work/`.
+2. **Theory.** The agent will change files. Doing it in a clone means the
+   original is never touched, and each run starts clean (an old clone is
+   deleted first). `subprocess.run` runs git; `changed_files` asks git for the
+   files changed since the branch left `main`; `resolve` is Session 2's
+   `safe_path` again: it refuses any path outside the clone.
+6. **Problem.** We can list the changed files, but the model cannot read the
+   diff or open a file yet.
 
-## Step 6 · `llm_1.py`: offer the tools, read the calls
-1. **What we build.** The model interface learns three new things: `ToolCall`
-   (one request from the model), `Message` (one entry in the conversation: user
-   text, a model turn with calls, or tool results) and `reply(..., tools)`.
-2. **Theory.** Session 1's messages were `{"role", "text"}` dictionaries. A model
-   turn can now hold calls, so history becomes a list of `Message` objects.
-   `to_tools` declares each tool in Gemini's format. We switch the SDK's
-   automatic function calling **off**, because the loop that runs tools is what
-   we are writing. The call comes back as plain data in the reply, and nothing runs.
-6. **Problem.** The model now asks for the tools. The loop does not know it
-   yet, and has no `Message` history of its own.
+## Step 6 · `repo_tools_2.py`: two read-only tools
+1. **What we build.** `make_repo_tools`, which builds `read_diff` and
+   `open_file` for one workspace.
+2. **Theory.** Functions defined inside another function can use its
+   variables, so each tool is bound to one clone without a global variable.
+   Both are built with `Tool.from_function` and meet the tool standard:
+   every text a tool returns is bounded (`MAX_DIFF_CHARS`, `MAX_LINES_PER_READ`),
+   because every character is input tokens on the next call, and a bad path
+   comes back as a result starting `error:`, not a crash.
+6. **Problem.** The agent can read, but a missing or wrong docstring can only
+   be reported, not fixed.
 
-## Step 7 · `agents_2.py`: the loop offers tools
-1. **What we build.** The loop takes `tools`, keeps `Message` history, and shows
-   each call it asks for. For now it stops as soon as the model asks.
-2. **Theory.** The system prompt changes: the model no longer writes `ASK:` or
-   `ANSWER:` lines. It asks for tools by calling them, and it answers by
-   replying with text and no call. It is told to ask for independent tools
-   together (parallel calls). The done check now applies to a reply with no call.
-6. **Problem.** The model asks for `count_lines` twice, in one turn, and the loop
-   stops. We need to run every call and send the answers back, and the
-   interface does not yet know how to send results.
+## Step 7 · `repo_tools_3.py`: the first tool that changes a file
+1. **What we build.** `write_docstring`, and two helpers: `find_function` (a
+   function or `Class.method` in a syntax tree) and `set_docstring` (replace or
+   insert the docstring line).
+2. **Theory.** A tool that changes files needs the most checks. It edits only
+   files changed on the branch, refuses a file that does not parse, refuses a
+   function that does not exist, and parses the new text before writing it, so
+   it never writes a file that no longer parses. It writes in the clone only.
+6. **Problem.** The model tells us which functions it thinks the branch
+   changed. We cannot check that list against anything the model did not write.
 
-## Step 8 · `llm_2.py`: send the results back
-1. **What we build.** `to_contents` now sends model turns and tool results.
-2. **Theory.** Results go back as `FunctionResponse` parts. **All the results of
-   one model turn go back together, in one message, and each carries the `id` of
-   the call it answers**: Gemini 3 matches results to calls by id. The model's
-   own turn is sent back unchanged (`raw`) because it holds thought signatures
-   the API requires.
-6. **Problem.** The interface can send results. The loop does not yet produce any.
+## Step 8 · `repo_tools_4.py`: which functions really changed
+1. **What we build.** `changed_functions`, which compares each function's code
+   on the branch and on `main`, and `docstring_patch`, the agent's edits as a diff.
+2. **Theory.** A function counts as changed if its code differs once the
+   docstring is ignored (`functions_in`). The list comes from the code, not
+   from a model, so the report can measure coverage against it. Files that do
+   not parse are listed, not hidden. The docstring edits are kept as a diff for
+   a reviewer: AutoDocs proposes, a person applies.
+6. **Problem.** We have the contract, the model call and the tools. Nothing
+   joins them into a run.
 
-## Step 9 · `agents_3.py`: run every call, send all the results
-1. **What we build.** The finished loop. Copied to `src/autodocs_project/agent.py`
-   with `config.py`, `tools.py` (from `tools_3.py`), `llm.py` (from `llm_2.py`) and
-   `practice_tools.py` (from `practice_tools_1.py`).
-2. **Theory.** The tool step: when the reply has calls, run each with `run_tool`,
-   put all the results in **one** `tool` message, and go round again (`continue`).
-   The stop condition from Session 1 is unchanged: done (a reply with no call that
-   passes the done check) or the step cap. A run that is stuck calling tools
-   still ends at the cap.
-6. **Problem.** It works. But a working run only shows the tool when everything
-   is right. The next steps break it on purpose, to see where each failure shows.
+## Step 9 · `agents_1.py`: done when the answer fits
+1. **What we build.** The Session 2 `run_loop` becomes `run_agent`, with a
+   new system prompt for the real job and a `RunResult` that records how the run ended.
+2. **Theory.** A reply with no tool call is the final answer, and it must fit
+   the contract: `output_schema.model_validate_json`. An answer that does not
+   fit is not a result; the run ends with no write-up and the stop reason says
+   so. The stop condition is the Session 2 one with a stronger done check: done
+   (a reply with no call that fits) or the step cap.
+6. **Problem.** It works, but only from Python code. A person needs a command to run.
 
-## Step 10 · `practice_tools_2.py`: a third tool to break
-1. **What we build.** `show_line(path, line_number)`, whose docstring says
-   "line_number starts at 1". The code and the description agree, for now.
-   This file replaces `src/autodocs_project/practice_tools.py`; the agent still
-   offers only the two tools of Step 5, and `show_line` is used by the demos.
-2. **Theory.** Tools fail in different places, and the place decides who notices.
-   We break this one three ways.
+## Step 10 · `cli_1.py`: the command line, and the first run
+1. **What we build.** `python cli_1.py <branch>`: it makes the workspace, runs
+   the agent and saves a run record (`.json`) and a pull request description (`.md`).
+2. **Theory.** The record holds usage, cost, the changed functions, the write-up,
+   the docstring patch and the trace, and no key. The command checks the key
+   first and exits with 2 if it is missing. Read the run before trusting it:
+   can anything write outside `.work/`? (No: `resolve` refuses, and only
+   changed files are edited.) Should AutoDocs commit its fixes to the original
+   repository? No: it proposes, and the patch is in the record.
+6. **Problem.** It works on `feat/coupon-stacking`: all 4 changed functions are
+   in the write-up. Next we try a branch with an empty function.
 
-## Step 11 · `breaks_1.py`: what code catches (no model)
-1. **What we build.** Breaks 1 and 2, with `run_tool` and `Tool.from_function`.
-2. **Theory.** Break 1, **wrong type**: strict mode refuses `"1"` for an int; the
-   same model without `strict` quietly accepts it. Caught when the arguments
-   are checked. Break 2, **no type hint**: there is no schema, so the tool
-   refuses to be built. Caught before any model call.
-6. **Problem.** Break 3, a **wrong description**, passes both checks: the
-   arguments are valid. The call `show_line(path, 0)` simply returns an empty
-   string. Code cannot see that the description lies.
+## Step 11 · `breaks_1.py`: an empty function the contract lets through
+1. **What we build.** Two recorded answers about `score_review_text` on
+   `feat/review-moderation`, a function whose body is only `...` and whose
+   docstring was deleted. No model is called.
+2. **Theory.** The answer fits the contract both times, so the run is "done".
+   The model said it in a word inside a sentence ("Placeholder", "Stub"), and
+   in the same sentence invented "a moderation model". `could_not_determine`
+   is empty. Code cannot act on a word in a sentence.
+6. **Problem.** Did the agent tell us the function is empty? In words, sort of;
+   for code, no. The fix is the contract, not a sterner prompt.
 
-## Step 12 · `breaks_2.py`: the wrong description, with the model
-1. **What we build.** The same question twice: first with a docstring that says
-   "line_number starts at 0", then with the true one.
-2. **Theory.** The description is the only thing the model reads about a tool,
-   so it believes it. Model output varies between runs, so the guide keeps
-   recorded runs; here you run it live.
-6. **Problem.** With the wrong description the model asks for line 0 and
-   confidently answers that the first line is empty. Nothing was caught, and
-   only a person reading the answer can tell. The lesson: code checks the shape
-   of the arguments, **only you check that the description is true**.
+## Step 12 · `writeup_2.py`: a required status for every function
+1. **What we build.** A `body` field on `FunctionNote`: one of `implemented`,
+   `empty` or `not read`.
+2. **Theory.** `typing.Literal[...]` means only these exact strings; in the
+   schema it becomes a list of allowed values. The field is required, so the
+   model must say, for every function, whether it read a real body, and code
+   can check `body == "empty"`. Anything else breaks the contract.
+6. **Problem.** The field exists, but the Markdown the command writes does not
+   show it yet.
 
-## Step 13 · `breaks_3.py`: a lost result
-1. **What we build.** A client (a subclass in the demo only) that sends back just
-   the first result of each batch, next to the correct client, on the same question.
-2. **Theory.** Why every call needs its result, in one message.
-6. **Problem.** No error is raised. The model quietly asks again for the result it
-   never received: one extra step and the tool runs twice ($0.00045 against
-   $0.00031 here). For `count_lines` that is harmless. For a tool that writes,
-   it would write twice.
+## Step 13 · `cli_2.py`: show the status
+1. **What we build.** The same command line with the body status in each
+   function line of the write-up, e.g. `` `...::score_review_text` (empty) ``.
+2. **Theory.** The field, the Markdown and the tests change together, so a
+   reader of the pull request sees which functions were empty or not read.
+6. **Problem.** One run is a demo. A release is a table someone else can check.
 
-## Step 14 · `breaks_4.py`: a tool that answers -1
-1. **What we build.** A question about a file that does not exist.
-2. **Theory.** `count_lines` returns `-1` for a missing file. The model has
-   to work out what `-1` means, using another tool to check. The run succeeds
-   here, but only because the model did extra work. That is why
-   `docs/tool-standard.md` rule 6 says a throwaway tool may do this and a real
-   one must return a named error (Session 4).
+## Step 14 · `repo_tools_5.py` and `cli_3.py`: a docstring map in the run record
+1. **What we build.** `Workspace.docstring_status()`, and one new key, `docstrings`,
+   in the run record. For every changed function it gives `path::function` and a
+   status: `added`, `updated`, `missing` or `unchanged`, with the docstring text
+   (an `updated` entry also keeps the `previous` text).
+2. **Theory.** The status is read from the code, never from the model: the
+   docstrings in the branch as cloned are compared with the docstrings after the
+   run. The model's own `docstring_updated` flag is a claim; this map is a check.
+   What the code cannot judge is whether a docstring is **right**. A function that
+   changed behaviour and kept its old docstring shows as `unchanged`, and only a
+   person reading the write-up against the code catches it.
+6. **Problem.** Nothing is left to build. Copy the finished files into the
+   package (see `commands.md`), run the three class branches, and read each write-up
+   and each `docstrings` entry.
 
 ## End of the session
-The six rules in `docs/tool-standard.md` are written from what Steps 11 to 14
-showed. The two Session 2 rows are in `reports/slot1-report.md`.
+The finished files are in `src/autodocs_project/`; run them with
+`uv run python -m autodocs_project <branch>`. The tests are in `tests/`
+(`uv run pytest`, 26 tests). The rule from Step 9 is added to
+`docs/stop-condition.md` (rule 4), and the three class branches are in
+`reports/slot1-report.md` with the judgement on invented content, and each run record in `runs/` holds the `docstrings` map. The one
+thing to remember: **ask for a shape, check it in code, give uncertainty its
+own required field, and ship with numbers.**

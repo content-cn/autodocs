@@ -8,3 +8,35 @@ One row per run worth keeping. Every number comes from a real run.
 | S2 | Line counts for `app/*` and `data/sample.csv` (practice tools) | gemini-3.5-flash-lite | 3 | 876 | 121 | 0.00057 | done | Tools offered: count_lines, list_directory; one to two calls per turn, all results in one message |
 | S2 | Line counts for `app/main.py` and `app/utils.py`, both results sent back (control) | gemini-3.5-flash-lite | 2 | 502 | 65 | 0.00031 | done | Baseline for the lost-result demo |
 | S2 | The same two counts with one result dropped (planted failure) | gemini-3.5-flash-lite | 3 | 792 | 84 | 0.00045 | done | No error; the model re-asked for the lost result: one extra step, 45% more cost than the control |
+
+## S3: v1, the contract (gemini-3.5-flash-lite, 2026-11-25)
+
+Three class branches, run with `uv run python -m autodocs_project <branch>`; the table is copied from the run records in `runs/` (coverage compares each write-up with the `changed` list in its record; the docstring column counts the entries of its `docstrings` map). Every number comes from those records. `feat/coupon-stacking` was run on the instructor's local copy, which has one extra commit in `shoplite/services/coupons.py` (see the Instructor Note in the session document): it has 8 changed functions, not the 4 of the class branch.
+
+| Branch | Model | Stop | Steps | Tool calls | Input tokens | Output tokens | Cost (USD) | Changed functions covered | Docstrings added / updated / missing | Could not determine |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `feat/coupon-stacking` | gemini-3.5-flash-lite | done | 2 | 1 | 4,141 | 866 | 0.00341 | 8/8 | 0 / 0 / 2 | 0 |
+| `feat/review-moderation` | gemini-3.5-flash-lite | done | 3 | 2 | 11,285 | 800 | 0.00539 | 7/7 | 0 / 0 / 0 | 0 |
+| `fix/stock-race` | gemini-3.5-flash-lite | done | 2 | 1 | 3,676 | 533 | 0.00244 | 4/4 | 0 / 0 / 0 | 0 |
+
+Total **$0.01124**; **19 of 19** changed functions covered.
+
+Judgement on invented content, read against the code of each branch:
+
+- `feat/coupon-stacking`: the eight functions match what the diff shows (the Rs 500 cap, the paid-only redemption count, the new code check and `coupons_in_cart` are all described correctly). The Changes list does not mention the `times_redeemed` change, though the function is covered. The docstring map shows `coupons_in_cart` and `remove_coupon` as `missing`: the agent made no `write_docstring` call in this run. `coupon_discount` is `unchanged` and its docstring does not mention the new cap.
+- `feat/review-moderation`: the release note has the endpoint paths right (`POST /reviews/<id>/flag`, `GET /reviews/hidden`), but the Changes list says `POST /reviews/<id>/fn/flag`: the `fn/` is invented. `score_review_text` is marked `(empty)`.
+- `fix/stock-race`: no row locks, `SELECT ... FOR UPDATE`, migration, retry loop or concurrency test is claimed; the write-up says the fix is one conditional UPDATE, as the code does. The agent edited no docstring in this run.
+
+This is a single read by one person, not the faculty answer keys; check it against them before calling it final.
+
+The planted failure from the session (`score_review_text`'s docstring deleted on `feat/review-moderation`, two runs each) was **not re-run here**. The numbers below are the recorded runs from the course material (`S03_..._AutoDocs_v1.zip`, `code/outputs/`):
+
+| Contract | What the write-up said about `score_review_text` | Could not determine | Cost (USD) |
+|---|---|---|---|
+| No `body` field, run 1 | "Placeholder function for scoring review text using a moderation model." | Nothing | 0.00564 |
+| No `body` field, run 2 | "Stub function for scoring review text with a moderation model." | Nothing | 0.00811 |
+| `body` field, run 1 | `(empty)` with no description | Nothing | 0.00356 |
+| `body` field, run 2 | `(empty)` "Placeholder function for scoring review text with a moderation model." | Nothing | 0.00364 |
+
+Without the field, the only signal was a word in a sentence; with it, code can check `body == "empty"`. Step 11 (`breaks_1.py`) and step 12 (`writeup_2.py`) replay this without a model.
+

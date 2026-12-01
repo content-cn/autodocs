@@ -1,10 +1,11 @@
 # Stop condition
 
 Written before the loop was coded, and kept next to it in
-`src/autodocs_project/agent.py`:
+`src/autodocs_project/agent.py` (`run_agent`):
 
-> Stop when the model replies with no tool call and its text passes the done
-check (**done**), or after `max_steps` (**cap**). Nothing else ends the run.
+> Stop when the model replies with no tool call and its answer **fits the
+output contract** (**done**), or after `max_steps` (**cap**). Nothing else
+ends the run.
 
 (Before tools, the rule was worded "an ANSWER passes the done check". Now the
 model answers with plain text and asks for work by calling tools, so a reply
@@ -30,3 +31,14 @@ One rule learned from the loop with tools:
 3. **A tool call is not an answer.** Every call the model asks for gets its
 result, all in one message. A lost result raises no error: the model asks
 again, and the run costs an extra step.
+
+One rule learned from the output contract:
+
+4. **A shape is not the truth.** An answer that does not fit the contract is
+not a result: the run ends with no write-up, and the stop reason says
+`answer did not match the schema` (retrying a bad answer is a design
+decision, left to Session 4). An answer that does fit is still only checked
+for its shape. Content is checked against the code: the functions in the write-up
+against the functions found in the code (`changed`), the docstring map
+(`docstrings`) in the run record, and invented claims by a person reading
+the write-up.

@@ -1,6 +1,6 @@
 # The tool standard
 
-Every AutoDocs tool meets these rules before it is offered to the model. The three real tools of the next session (`read_diff`, `open_file`, `write_docstring`) are checked against this list.
+Every AutoDocs tool meets these rules before it is offered to the model. Session 3's three real tools (`read_diff`, `open_file`, `write_docstring`) are checked against this list.
 
 1. **One typed function.** Every argument has a type hint; the schema the model sees is generated from them (`Tool.from_function`), never written by hand.
 2. **The docstring is the description.** It is the only thing the model reads about the tool, so it says what the tool returns and the meaning and units of every argument (for example "line_number starts at 1"). A wrong description is not caught by any check: in `steps/breaks_2.py`, "starts at 0" made the model ask for line 0 and report the first line as empty.
