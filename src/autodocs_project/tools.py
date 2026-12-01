@@ -4,9 +4,11 @@ import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 
-# CHANGED: ValidationError is what pydantic raises when the
-# arguments don't fit the model.
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+
+
+class ToolError(Exception):
+    """An expected tool failure (missing file, unparseable code); sent to the model as an error."""
 
 
 class StrictArgs(BaseModel):
@@ -30,50 +32,44 @@ class Tool:
         fields = {}
         for name, param in inspect.signature(function).parameters.items():
             if param.annotation is inspect.Parameter.empty:
-                raise TypeError(
-                    f"{function.__name__}: argument '{name}' needs a type hint"
-                )
+                raise TypeError(f"{function.__name__}: argument '{name}' needs a type hint")
             default = ... if param.default is inspect.Parameter.empty else param.default
             fields[name] = (param.annotation, default)
-        args_model = create_model(
-            f"{function.__name__}_args", __base__=StrictArgs, **fields
-        )
+        args_model = create_model(f"{function.__name__}_args", __base__=StrictArgs, **fields)
         description = inspect.getdoc(function)
         if not description:
-            raise TypeError(
-                f"{function.__name__} needs a docstring: it is what the model reads"
-            )
+            raise TypeError(f"{function.__name__} needs a docstring: it is what the model reads")
         return cls(function.__name__, description, args_model, function)
 
 
-# NEW: check first, run second. Whatever goes wrong comes back as
-# a result the model can read, never as a crash.
 def run_tool(tools: dict[str, Tool], name: str, args: dict) -> dict:
     """Validate the arguments, run the tool, and return a result for the model."""
     tool = tools.get(name)
     if tool is None:
         return {"error": f"there is no tool called {name}; available: {sorted(tools)}"}
-
-    # model_validate checks the dictionary against the model.
     try:
         valid = tool.args_model.model_validate(args)
     except ValidationError as exc:
         problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()]
         return {"error": f"invalid arguments for {name}: {'; '.join(problems)}"}
-
-    # Only now does the function run.
-    return {"result": tool.function(**valid.model_dump())}
-
-
-def count_lines(path: str) -> int:
-    """Return the number of lines in one file under practice/ (path like 'app/main.py')."""
-    return 7  # a fixed answer, so this step needs no files
+    try:
+        return {"result": tool.function(**valid.model_dump())}
+    except ToolError as exc:
+        return {"error": str(exc)}
+    except Exception as exc:  # noqa: BLE001  errors are data: the model reads this and decides what to do
+        return {"error": f"{name} failed: {type(exc).__name__}: {exc}"}
 
 
-if __name__ == "__main__":
-    tools = {"count_lines": Tool.from_function(count_lines)}
+class FailureInjector:
+    """Fail chosen tool calls on purpose, to see how the agent copes (AUTODOCS_FAIL_TOOL_CALLS)."""
 
-    # One valid call, one with the wrong type, one with a misspelt name.
-    print(run_tool(tools, "count_lines", {"path": "app/main.py"}))
-    print(run_tool(tools, "count_lines", {"path": 42}))
-    print(run_tool(tools, "count_line", {"path": "app/main.py"}))
+    def __init__(self, setting: str = ""):
+        """setting: '' (off), 'every', or comma-separated call numbers such as '2,3'."""
+        self.every = setting.strip().lower() == "every"
+        self.numbers = {int(n) for n in setting.split(",") if n.strip().isdigit()}
+        self.count = 0
+
+    def should_fail(self) -> bool:
+        """Count this call and say whether to fail it."""
+        self.count += 1
+        return self.every or self.count in self.numbers
