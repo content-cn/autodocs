@@ -1,0 +1,97 @@
+{
+  "branch": "fix/stock-race",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "engine": "hand",
+  "duration_s": 3.5,
+  "finished_at": "2026-11-27T08:02:11+00:00",
+  "stop_reason": "done",
+  "steps": 2,
+  "tool_calls": 1,
+  "tool_errors": 0,
+  "limits": {
+    "max_steps": 12,
+    "budget_tokens": 60000,
+    "max_seconds": 300
+  },
+  "usage": {
+    "input_tokens": 3860,
+    "output_tokens": 559
+  },
+  "cost_usd": 0.002556,
+  "changed": {
+    "functions": [
+      "shoplite/services/checkout.py::record_failed_payment",
+      "shoplite/services/stock.py::try_reserve",
+      "shoplite/services/stock.py::reserve_for_order",
+      "shoplite/services/stock.py::release_order_holds"
+    ],
+    "unparseable": []
+  },
+  "corrections": [],
+  "writeup": {
+    "title": "fix(stock): prevent race conditions and release holds on failed payments",
+    "summary": "This branch fixes a stock race condition by replacing separate read-and-write checks with a conditional update statement. It also ensures that failed or errored payments immediately release their stock holds instead of waiting for the reservation TTL to expire.",
+    "changes": [
+      "Replaced separate inventory read and write operations with a conditional UPDATE statement in try_reserve to safely handle concurrent checkouts.",
+      "Added release_order_holds in shoplite/services/stock.py and invoked it from record_failed_payment so failed or errored payments immediately release reserved stock.",
+      "Updated tests to verify immediate stock release on failed payments and gateway timeouts, and adjusted concurrency/metric tests."
+    ],
+    "functions": [
+      {
+        "path": "shoplite/services/checkout.py",
+        "function": "record_failed_payment",
+        "body": "implemented",
+        "what_it_does": "Marks the order as payment failed, records the payment attempt, and immediately releases the order's stock holds.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/stock.py",
+        "function": "try_reserve",
+        "body": "implemented",
+        "what_it_does": "Attempts to atomically hold units using a conditional UPDATE statement, returning True if successful and False otherwise.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/stock.py",
+        "function": "reserve_for_order",
+        "body": "implemented",
+        "what_it_does": "Holds stock for every line of an order using try_reserve, raising OutOfStock if insufficient units are available.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/stock.py",
+        "function": "release_order_holds",
+        "body": "implemented",
+        "what_it_does": "Releases all active reservation entries for an order unless the reservation leak fault is enabled.",
+        "docstring_updated": false
+      }
+    ],
+    "release_note": "Failed or timed-out payments now release their stock holds immediately instead of waiting 15 minutes. Checkouts now handle concurrency safely via conditional updates.",
+    "could_not_determine": []
+  },
+  "docstrings": {
+    "shoplite/services/checkout.py::record_failed_payment": {
+      "status": "unchanged",
+      "docstring": "Mark the order failed and save the payment attempt."
+    },
+    "shoplite/services/stock.py::try_reserve": {
+      "status": "unchanged",
+      "docstring": "Hold units in one conditional UPDATE; False if there is not enough stock."
+    },
+    "shoplite/services/stock.py::reserve_for_order": {
+      "status": "unchanged",
+      "docstring": "Hold stock for every line of an order, or raise OutOfStock."
+    },
+    "shoplite/services/stock.py::release_order_holds": {
+      "status": "unchanged",
+      "docstring": "Give back all of an order's held stock (skipped under the leak fault)."
+    }
+  },
+  "docstring_patch": "",
+  "trace": [
+    "step 1 \u00b7 read_diff({}) \u2192 {'result': 'diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex 08226a9..d\u2026",
+    "step 1 \u00b7 1 tool call(s) \u00b7 656 in / 10 out",
+    "step 2 \u00b7 final answer \u00b7 3,204 in / 549 out"
+  ]
+}

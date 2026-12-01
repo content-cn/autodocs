@@ -1,0 +1,99 @@
+{
+  "branch": "fix/stock-race",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "engine": "langchain",
+  "duration_s": 7.7,
+  "finished_at": "2026-11-27T08:02:19+00:00",
+  "stop_reason": "done",
+  "steps": 2,
+  "tool_calls": 1,
+  "tool_errors": 0,
+  "limits": {
+    "max_steps": 12,
+    "budget_tokens": 60000,
+    "max_seconds": 300
+  },
+  "usage": {
+    "input_tokens": 3630,
+    "output_tokens": 564
+  },
+  "cost_usd": 0.002499,
+  "changed": {
+    "functions": [
+      "shoplite/services/checkout.py::record_failed_payment",
+      "shoplite/services/stock.py::try_reserve",
+      "shoplite/services/stock.py::reserve_for_order",
+      "shoplite/services/stock.py::release_order_holds"
+    ],
+    "unparseable": []
+  },
+  "corrections": [],
+  "writeup": {
+    "title": "fix(stock): prevent race conditions and release holds immediately on failed payments",
+    "summary": "This branch resolves stock race conditions during concurrent checkouts by using a single conditional UPDATE statement for reservations. It also ensures that failed or declined payments immediately release their stock holds rather than waiting for TTL expiration.",
+    "changes": [
+      "Replaced read-then-write reservation logic with a single atomic conditional UPDATE via try_reserve in shoplite/services/stock.py.",
+      "Added release_order_holds in shoplite/services/stock.py to immediately release stock holds when an order fails.",
+      "Updated record_failed_payment to call stock.release_order_holds immediately upon payment failure.",
+      "Updated and added tests for immediate stock release on failed payments and gateway errors."
+    ],
+    "functions": [
+      {
+        "path": "shoplite/services/checkout.py",
+        "function": "record_failed_payment",
+        "body": "implemented",
+        "what_it_does": "Marks the order as failed, releases its stock holds, and records the failed payment attempt.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/stock.py",
+        "function": "try_reserve",
+        "body": "implemented",
+        "what_it_does": "Attempts to hold inventory units in one conditional UPDATE and returns True if successful, False otherwise.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/stock.py",
+        "function": "reserve_for_order",
+        "body": "implemented",
+        "what_it_does": "Reserves stock for each line item of an order using try_reserve and raises OutOfStock if unsuccessful.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/stock.py",
+        "function": "release_order_holds",
+        "body": "implemented",
+        "what_it_does": "Releases all held stock entries for a given order unless the reservation leak fault is enabled.",
+        "docstring_updated": false
+      }
+    ],
+    "release_note": "Failed or timed-out payments now release stock holds immediately instead of waiting for 15-minute expiration, and concurrent checkouts are safely handled via atomic updates.",
+    "could_not_determine": []
+  },
+  "docstrings": {
+    "shoplite/services/checkout.py::record_failed_payment": {
+      "status": "unchanged",
+      "docstring": "Mark the order failed and save the payment attempt."
+    },
+    "shoplite/services/stock.py::try_reserve": {
+      "status": "unchanged",
+      "docstring": "Hold units in one conditional UPDATE; False if there is not enough stock."
+    },
+    "shoplite/services/stock.py::reserve_for_order": {
+      "status": "unchanged",
+      "docstring": "Hold stock for every line of an order, or raise OutOfStock."
+    },
+    "shoplite/services/stock.py::release_order_holds": {
+      "status": "unchanged",
+      "docstring": "Give back all of an order's held stock (skipped under the leak fault)."
+    }
+  },
+  "docstring_patch": "",
+  "trace": [
+    "step 1 \u00b7 model \u00b7 read_diff \u00b7 542 in",
+    "step 1 \u00b7 read_diff \u2192 {\"result\": \"diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex 08226a9..d\u2026",
+    "step 2 \u00b7 model \u00b7 answer \u00b7 3,088 in",
+    "finished in 2.9 s \u00b7 done"
+  ]
+}

@@ -52,3 +52,22 @@ Four runs with the Session 4 code, from `runs/` (the table is the output of `aut
 | `feat/review-moderation`, `--budget-tokens 5000` | token budget of 5,000 spent | 2 | 3 (0) | 5,828 | 84 | 0.00196 | 0/7 | - | 0 |
 
 Total **$0.01046**. The `every` run ended "done", but its summary was written from the branch name alone: coverage 0/4 is what shows it. The 5,000-token run did not finish early on the budget advice; the hard stop ended it at step 2. A retried 400 took 8.9 s and 3 retries for nothing; without retries the same error came back in 0.13 to 0.56 s, and rejected requests were not billed (a good request straight after succeeded).
+
+## S5: the same agent on two engines (gemini-3.5-flash-lite, 2026-11-27)
+
+The hand loop and the LangChain engine on the three class branches, six live runs with the Session 5
+code, from `runs/s5-hand/` and `runs/s5-langchain/`. Compare two records with
+`python -m autodocs_project.compare a.json b.json`.
+
+| Branch | Steps (hand / LC) | Tool calls | Cost (USD) | Covered |
+|---|---|---|---|---|
+| `feat/coupon-stacking` | 2 / 3 | 1 / 3 | 0.00248 / 0.00403 | 4/4 / 4/4 |
+| `feat/review-moderation` | 2 / 2 | 1 / 1 | 0.00369 / 0.00361 | 7/7 / 7/7 |
+| `fix/stock-race` | 2 / 2 | 1 / 1 | 0.00256 / 0.00250 | 4/4 / 4/4 |
+
+Totals: **$0.00873** on the hand loop, **$0.01014** on LangChain; 15 of 15 functions covered by both. The
+difference is how much each run chose to read (on `feat/coupon-stacking` the LangChain run opened both
+changed files, the hand loop answered from the diff), not the framework's cost per call; the ratio moves
+between recordings (1.6× to 2.4× so far). The LangChain engine applies only the step cap: no token budget,
+time limit, give-up guard or failure switch. No run edited a docstring this time, so "Docstrings edited" is
+0 in every row.
