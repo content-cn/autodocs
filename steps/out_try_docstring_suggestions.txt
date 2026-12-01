@@ -1,0 +1,26 @@
+before the agent writes anything:
+  shop.py::discount      missing    None
+  shop.py::tax           unchanged  'Old text.'
+after:
+  shop.py::discount      added      'Take a percentage off a price.'
+  shop.py::tax           updated    'Add 20% tax to a price.'
+
+the suggestion as a diff:
+diff --git a/shop.py b/shop.py
+index 3bcce0e..b4acc68 100644
+--- a/shop.py
++++ b/shop.py
+@@ -4,9 +4,10 @@ def total(items):
+ 
+ 
+ def discount(price, percent):
++    """Take a percentage off a price."""
+     return price - price * percent / 100
+ 
+ 
+ def tax(price):
+-    """Old text."""
++    """Add 20% tax to a price."""
+     return price * 1.2
+
+your local copy unchanged: True

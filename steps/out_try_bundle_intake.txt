@@ -1,0 +1,5 @@
+bundle file:        my-shop.bundle
+branches inside:    ['feat/discount', 'main']
+local copy:         repos/my-shop-<hash of the file>
+local branches:     ['feat/discount', 'main']
+compare against:    main
