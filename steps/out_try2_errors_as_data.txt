@@ -1,0 +1,3 @@
+{'error': 'missing.py is not a file in this repository'}
+{'error': 'average failed: ZeroDivisionError: division by zero'}
+{'result': 3.0}

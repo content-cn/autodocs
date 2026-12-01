@@ -1,4 +1,5 @@
 google-genai
+httpx2
 python-dotenv
 ruff
 pydantic

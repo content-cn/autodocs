@@ -1,0 +1,4 @@
+Not started: GEMINI_API_KEY is not set (copy .env.example to .env)
+Not started: no price recorded for gemini-9-ultra; known: ['gemini-3.5-flash-lite', 'gemini-3.6-flash']
+Not started: branch 'feat/nope' does not exist in ../shoplite
+Not started: 'main' has no changes compared with 'main'

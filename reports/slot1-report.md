@@ -40,3 +40,15 @@ The planted failure from the session (`score_review_text`'s docstring deleted on
 
 Without the field, the only signal was a word in a sentence; with it, code can check `body == "empty"`. Step 11 (`breaks_1.py`) and step 12 (`writeup_2.py`) replay this without a model.
 
+## S4: handling failures (gemini-3.5-flash-lite, 2026-11-26)
+
+Four runs with the Session 4 code, from `runs/` (the table is the output of `autodocs_project.report`; each row is one record). Every number comes from those records. The Session 3 code (v1) was also run once on `chore/reports-refactor`: it called `low_stock` `implemented` and listed only the file path as undetermined (4 steps, $0.00368). A first v1 run hit a real 503 and crashed with a traceback and no record.
+
+| Scenario | Stop | Steps | Tool calls (errors) | Input tokens | Output tokens | Cost (USD) | Covered | Could not determine | Corrected by code |
+|---|---|---|---|---|---|---|---|---|---|
+| `chore/reports-refactor`: the broken branch | done | 5 | 4 (0) | 11,057 | 579 | 0.00477 | 2/2 | 2 | 1 |
+| `feat/coupon-stacking`, `AUTODOCS_FAIL_TOOL_CALLS=1` | done | 3 | 2 (1) | 4,504 | 565 | 0.00276 | 4/4 | 0 | 0 |
+| `feat/coupon-stacking`, `AUTODOCS_FAIL_TOOL_CALLS=every` | done | 3 | 2 (2) | 2,110 | 133 | 0.00097 | 0/4 | 1 | 0 |
+| `feat/review-moderation`, `--budget-tokens 5000` | token budget of 5,000 spent | 2 | 3 (0) | 5,828 | 84 | 0.00196 | 0/7 | - | 0 |
+
+Total **$0.01046**. The `every` run ended "done", but its summary was written from the branch name alone: coverage 0/4 is what shows it. The 5,000-token run did not finish early on the budget advice; the hard stop ended it at step 2. A retried 400 took 8.9 s and 3 retries for nothing; without retries the same error came back in 0.13 to 0.56 s, and rejected requests were not billed (a good request straight after succeeded).

@@ -1,0 +1,2 @@
+RateLimited · Gemini returned 429 (rate limit, retry in 12 s)
+QuotaExceeded · Gemini returned 429 (quota used up; resets in 15.5 h): Resource has been exhausted
