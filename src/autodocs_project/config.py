@@ -1,6 +1,7 @@
 """Settings every step shares: the key, the model and the prices."""
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 
@@ -20,3 +21,13 @@ PRICES_USD_PER_MILLION = {
     # until 2026-12-31
     "gemini-3.6-flash": {"input": 0.75, "output": 3.75},
 }
+
+
+# NEW: the folder the practice tools may read. It is
+# found by walking up from this file until a folder holds
+# practice/, so it works from steps/ and from src/ alike.
+PRACTICE_ROOT = next(
+    folder / "practice"
+    for folder in Path(__file__).resolve().parents
+    if (folder / "practice").is_dir()
+)
