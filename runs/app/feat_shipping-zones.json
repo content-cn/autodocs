@@ -1,0 +1,92 @@
+{
+  "branch": "feat/shipping-zones",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "engine": "hand",
+  "writer_model": null,
+  "duration_s": 6.1,
+  "finished_at": "2026-11-30T13:16:08+00:00",
+  "stop_reason": "done",
+  "steps": 4,
+  "tool_calls": 3,
+  "tool_errors": 0,
+  "limits": {
+    "max_steps": 12,
+    "budget_tokens": 60000,
+    "max_seconds": 300.0
+  },
+  "usage": {
+    "input_tokens": 12016,
+    "output_tokens": 636,
+    "thinking_tokens": 0,
+    "cached_tokens": 3429
+  },
+  "cost_usd": 0.004269,
+  "usage_by_model": {
+    "gemini-3.5-flash-lite": {
+      "input_tokens": 12016,
+      "output_tokens": 636,
+      "thinking_tokens": 0,
+      "cached_tokens": 3429
+    }
+  },
+  "changed": {
+    "functions": [
+      "shoplite/services/shipping.py::zone_for_pincode",
+      "shoplite/services/shipping.py::shipping_rate_for"
+    ],
+    "unparseable": []
+  },
+  "corrections": [],
+  "writeup": {
+    "title": "feat(shipping): introduce region-based shipping zones using PIN codes",
+    "summary": "This branch replaces the flat-rate shipping system with a zonal pricing model based on India Post PIN code regions. Shipping rates now vary by region (south \u20b939, north/west \u20b959, east \u20b969, northeast/APS \u20b999), while orders of \u20b9999 or more continue to ship free and carts without a PIN code display a standard quote of \u20b949.",
+    "changes": [
+      "Added zone-based shipping rate calculation depending on the first digit or prefix of the destination PIN code.",
+      "Updated shipping rates: south (\u20b939), north and west (\u20b959), east (\u20b969), and northeast and Army Postal Service (\u20b999).",
+      "Maintained free shipping for orders of \u20b9999 or more across all zones.",
+      "Configured the cart to quote the standard \u20b949 flat rate before a PIN code is provided at checkout.",
+      "Added unit tests covering zonal shipping rates, free shipping thresholds, and pre-checkout cart quotes."
+    ],
+    "functions": [
+      {
+        "path": "shoplite/services/shipping.py",
+        "function": "zone_for_pincode",
+        "body": "implemented",
+        "what_it_does": "Determines the shipping zone for a given PIN code by checking northeastern prefixes first, then falling back to the region indicated by the first digit.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/shipping.py",
+        "function": "shipping_rate_for",
+        "body": "implemented",
+        "what_it_does": "Calculates the shipping charge for an order based on its total amount and destination PIN code, applying free shipping, a flat quote if no PIN code is given, or the appropriate zone rate.",
+        "docstring_updated": true
+      }
+    ],
+    "release_note": "Shipping is priced by zone from the PIN code's first digit: south \u20b939, north and west \u20b959, east \u20b969, northeast and Army Postal Service \u20b999. Orders of \u20b9999 or more still ship free. The cart shows \u20b949 until a pincode is given at checkout.",
+    "could_not_determine": []
+  },
+  "markdown": "# feat(shipping): introduce region-based shipping zones using PIN codes\n\nThis branch replaces the flat-rate shipping system with a zonal pricing model based on India Post PIN code regions. Shipping rates now vary by region (south \u20b939, north/west \u20b959, east \u20b969, northeast/APS \u20b999), while orders of \u20b9999 or more continue to ship free and carts without a PIN code display a standard quote of \u20b949.\n\n## Changes\n- Added zone-based shipping rate calculation depending on the first digit or prefix of the destination PIN code.\n- Updated shipping rates: south (\u20b939), north and west (\u20b959), east (\u20b969), and northeast and Army Postal Service (\u20b999).\n- Maintained free shipping for orders of \u20b9999 or more across all zones.\n- Configured the cart to quote the standard \u20b949 flat rate before a PIN code is provided at checkout.\n- Added unit tests covering zonal shipping rates, free shipping thresholds, and pre-checkout cart quotes.\n\n## Functions\n- `shoplite/services/shipping.py::zone_for_pincode` (implemented): Determines the shipping zone for a given PIN code by checking northeastern prefixes first, then falling back to the region indicated by the first digit.\n- `shoplite/services/shipping.py::shipping_rate_for` (implemented): Calculates the shipping charge for an order based on its total amount and destination PIN code, applying free shipping, a flat quote if no PIN code is given, or the appropriate zone rate.\n\n## Could not determine\n- Nothing.\n\n## Release note\nShipping is priced by zone from the PIN code's first digit: south \u20b939, north and west \u20b959, east \u20b969, northeast and Army Postal Service \u20b999. Orders of \u20b9999 or more still ship free. The cart shows \u20b949 until a pincode is given at checkout.\n",
+  "docstrings": {
+    "shoplite/services/shipping.py::zone_for_pincode": {
+      "status": "unchanged",
+      "docstring": "Shipping zone for a PIN code (north-east prefixes first, then the first digit)."
+    },
+    "shoplite/services/shipping.py::shipping_rate_for": {
+      "status": "updated",
+      "docstring": "Determine the shipping rate for an order based on its subtotal and destination PIN code.",
+      "previous": "Shipping charge for an order of this value (same rate for every pincode)."
+    }
+  },
+  "docstring_patch": "diff --git a/shoplite/services/shipping.py b/shoplite/services/shipping.py\nindex e4922b9..9d62cfa 100644\n--- a/shoplite/services/shipping.py\n+++ b/shoplite/services/shipping.py\n@@ -41,7 +41,7 @@ def zone_for_pincode(pincode: str) -> str:\n \n \n def shipping_rate_for(amount_paise: int, pincode: str | None) -> int:\n-    \"\"\"Shipping charge for an order of this value (same rate for every pincode).\"\"\"\n+    \"\"\"Determine the shipping rate for an order based on its subtotal and destination PIN code.\"\"\"\n     if amount_paise >= FREE_SHIPPING_FROM_PAISE:\n         return 0\n     if pincode is None:\n",
+  "trace": [
+    "step 1 \u00b7 read_diff({}) \u2192 {'result': 'diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex 08226a9..d\u2026",
+    "step 1 \u00b7 1 tool call(s) \u00b7 656 in / 10 out",
+    "step 2 \u00b7 open_file({'end_line': 100, 'start_line': 1, 'path': 'shoplite/service\u2026) \u2192 {'result': 'shoplite/services/shipping.py lines 1-64 of 64\\n    1  \"\"\"\u2026",
+    "step 2 \u00b7 1 tool call(s) \u00b7 3,009 in / 37 out",
+    "step 3 \u00b7 write_docstring({'docstring': 'Determine the shipping rate for an order base\u2026) \u2192 {'result': 'docstring set for shipping_rate_for in shoplite/services/s\u2026",
+    "step 3 \u00b7 1 tool call(s) \u00b7 4,130 in / 59 out",
+    "step 4 \u00b7 final answer (gemini-3.5-flash-lite) \u00b7 4,221 in / 530 out"
+  ]
+}
