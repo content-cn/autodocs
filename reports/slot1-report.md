@@ -71,3 +71,39 @@ changed files, the hand loop answered from the diff), not the framework's cost p
 between recordings (1.6× to 2.4× so far). The LangChain engine applies only the step cap: no token budget,
 time limit, give-up guard or failure switch. No run edited a docstring this time, so "Docstrings edited" is
 0 in every row.
+
+## S6: traces, the bill and a model per step (gemini-3.5-flash-lite, 2026-11-15)
+
+Runs recorded with the Session 6 course build (the `s06-b` tag) and kept here as reference data:
+`runs/s6-reader/`, `runs/s6-split/` and `runs/s6-unseen/`. They were not re-run from this folder:
+regenerate any table with `uv run python -m autodocs_project.report runs/<folder>`; your own runs
+(the CLI's `--out` folder, or the Streamlit app's `runs/app/`) go through the same command.
+
+**One cheap model, or a cheap reader and a stronger writer (`gemini-3.6-flash`, `--writer-model`):**
+
+| Branch | Reader only (USD) | Reader + writer (USD) | Covered (reader / split) |
+|---|---|---|---|
+| `feat/coupon-stacking` | 0.00257 | 0.01468 | 4/4 / 4/4 |
+| `feat/review-moderation` | 0.00370 | 0.02199 | 7/7 / 0/7 |
+| `fix/stock-race` | 0.00242 | 0.00723 | 4/4 / 4/4 |
+
+Totals: **$0.00869** for the reader alone, 15 of 15 functions; the split cost 3× and 5.7× where it
+worked. On `feat/review-moderation` the writer produced 4,080 output tokens against a cap of 4,096, but
+only 152 were text: the rest was thinking, which counts toward the cap, so the run stopped with
+"output cap reached" and no write-up. Decision: the reader alone stays the default.
+
+**The trace has to add up to the bill.** The first build traced only the reader ($0.00308 of a
+$0.02199 run). After every model call went through one traced helper, the same run's trace added up to
+$0.02268 (the two calls priced at the rates in `config.py`).
+
+**Two branches the agent had not seen** (`runs/s6-unseen/`):
+
+| Branch | Steps | Cost (USD) | Covered | What happened |
+|---|---|---|---|---|
+| `feat/gift-cards` | 3 | 0.00893 | 11/12 | Missed `Order.to_dict` |
+| `feat/shipping-zones` | 4 | 0.00488 | 2/2 | Rewrote a stale docstring ("same rate for every pincode") |
+
+**Secret scan:** `pre-commit` runs gitleaks before each commit. In a throwaway repo a commit adding a
+fake `AQ.` key was blocked (rule `google-ai-studio-auth-key`, value shown as REDACTED) and a notes-only
+commit passed; recorded in `steps/out_try_key_check.txt`. A key of repeated letters has the
+right shape but no randomness and goes through: a scanner is a safety net, not a guarantee.

@@ -1,0 +1,6 @@
+[server]
+maxUploadSize = 200      # MB. Cloud Run itself accepts requests up to 32 MB: keep bundles small there.
+headless = true
+
+[browser]
+gatherUsageStats = false

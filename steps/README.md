@@ -1,157 +1,141 @@
-# Session 5 storyline: the same loop on a framework
+# Session 6 storyline: see inside a run, pay for it knowingly, and ship it
 
-Sessions 1 to 4 built AutoDocs with a hand-written agent loop and all its safety parts: tools, a
-contract, typed errors, retries, hard limits. Frameworks promise to do most of that for you. Today we
-check that promise on our own agent: we build the same agent on LangChain, measure both on the same
-branches, and see what happens when a framework upgrade breaks old code.
+Session 5 left AutoDocs working, surviving failures and compared with a framework. Before anyone else
+uses it, four things are missing: we cannot see inside a run, we cannot say exactly what it cost, it
+only documents a repository sitting on our own disk, and it has no front door. Today we fix all four,
+keep the keys safe, and put it on a public link.
 
-The question is not "which has fewer lines". It is: **what does the framework do that nobody asked for,
-and what does it not do that we rely on?**
+The question for the day: **can someone who did not watch the run tell what happened, what it cost
+and whether to trust it?**
 
-Each chapter below exists because the one before left a problem. Run commands from the project folder
-(`~/Desktop/autodocs_project`). The finished code is in `src/autodocs_project/`. Files are named after
-the module they build, numbered from 1 in the order they are built; `try_*.py` are small demos; the
-`out_*.txt` files are their recorded outputs. Model name, key, prices, timeouts and folders always come
-from `src/autodocs_project/config.py`.
+Run every command from the project folder (`~/Desktop/autodocs_project`). The finished code is in
+`src/autodocs_project/`; the front end is `streamlit_app.py` in the project root. The `try_*` files here
+are small demos, each with its recorded `out_*.txt`. Settings (models, prices, folders) live in
+`src/autodocs_project/config.py`. `bash steps/check_steps.sh` checks that everything compiles
+and the free demos still print what is recorded.
 
-## Chapter 0 · The starting point (Session 4, kept as it was)
+## Chapter 0 · The starting point (Session 5, kept as it was)
+- **State:** the hand loop and the LangChain engine, a contract (`writeup.py`), typed errors, hard limits,
+  run records and a report.
+- **Changed today:** `llm.py`, `agent.py`, `cli.py`, `config.py`, `langchain_agent.py`, `report.py`,
+  `compare.py`. **New today:** `tracing.py`, `intake.py`, `streamlit_app.py`, a `Dockerfile`.
 
-`session4_final/cli.py` is the finished Session 4 command line, for reading only. It is the only
-existing package file Session 5 changes (it gains `--engine`). `agent.py`, `llm.py`, `tools.py`,
-`writeup.py`, `repo_tools.py` and `report.py` are not touched: the hand loop stays, and stays the default.
+## Chapter 1 · The bill says one thing, the trace another
+- **Problem:** a run on `feat/review-moderation` (cheap reader, stronger writer) stopped with "output cap
+  reached". Its run record says **$0.02199**. Its trace in Langfuse adds up to **$0.00308**, and shows only
+  the cheap model.
+- **Task (2 min, chat):** where did the other 85% go?
+- **Finding:** the writer was called outside the code that records model calls, so the trace missed the
+  most expensive step. After the fix the trace adds up to $0.02268 and explains the failure: the writer
+  made 4,080 output tokens against a cap of 4,096, but only 152 were text; the rest was thinking.
+- **Next problem:** the bill cannot even tell text from thinking. Fix the bill first.
 
-## Chapter 1 · Two engines, one branch
-- **Problem:** is a framework worth it? Start from a result, not an opinion.
-- **Run (needs the key, about $0.007 for both):**
+## Chapter 2 · The bill in code
+- **Idea:** four kinds of token. Fresh input, cached input (about a tenth of the price), output, and
+  thinking (billed as output and counted toward the output cap).
+- **Code:** `Usage` keeps `thinking_tokens` and `cached_tokens` apart; `cost_usd` prices each kind;
+  `config.py` has a `cached` price for every model.
+- **Run (free):** `uv run python steps/try_bill.py` (`out_try_bill.txt`). The writer's call:
+  4,830 in and 4,080 out on `gemini-3.6-flash` = **$0.01892**. Without its thinking it would be $0.00419.
+- **Poll:** price that call by hand first (4,830 × $0.75 / 1M + 4,080 × $3.75 / 1M).
+- **Next problem:** a correct bill still does not show *which step* spent it.
+
+## Chapter 3 · The tracer
+- **Idea:** a trace is a receipt. The run is a **span**; each model call is a **generation** (model, usage,
+  cost); each tool call is an **entry** with its input and result.
+- **Code:** `tracing.py`, a small `Tracer` class. With no Langfuse keys in `.env` it does nothing, so a run
+  never depends on an account. `flush()` sends everything before a short command exits.
+- **Run (free):** `uv run python steps/try_tracer_off.py`: `tracing on: False`, and the run still
+  finishes.
+- **Ask:** a 5-second run forgets `flush()`: what do you see in Langfuse? (Often nothing: the SDK sends in
+  the background and the process ended first.)
+- **Next problem:** the tracer exists, but the opening bug was one model call made outside it.
+
+## Chapter 4 · Every model call through one traced helper
+- **Code:** in `agent.py`, `ask()` makes every model call inside `tracer.model_call`, the writer's
+  included; `for_trace()` keeps a short copy of the conversation (1,500 characters a message).
+- **Read before you ship:** is a key or a whole diff ever sent to Langfuse? No: `for_trace` caps messages
+  and keys are never in messages. **Vote:** a coding assistant offers to "log the whole diff and every file
+  for completeness". Reject: traces explain a run, they are not a copy of the repository.
+- **Check:** the traced total must equal `cost_usd` in the run record.
+- **Next problem:** with a correct bill and a complete trace, we can finally measure a design choice.
+
+## Chapter 5 · A model per step, measured
+- **Idea:** a cheap model reads and calls tools; a stronger one writes the final answer
+  (`--writer-model gemini-3.6-flash`). Sounds better. Do the numbers agree?
+- **Run (needs the paid key, about $0.04 for all six):**
   ```bash
-  uv run python -m autodocs_project feat/review-moderation
-  uv run python -m autodocs_project feat/review-moderation --engine langchain
+  uv run python -m autodocs_project feat/coupon-stacking --out runs/my-reader
+  uv run python -m autodocs_project feat/coupon-stacking --writer-model gemini-3.6-flash --out runs/my-split
   ```
-  Same tools, same contract, two engines: about the same write-up (7 of 7 functions) and cost. Our
-  `run_agent` is 66 lines; the framework's agent is one `create_agent` call.
-- **Poll (don't answer yet):** which would you rather maintain, and what would you want to know first?
-- **Next problem:** "fewer lines" is not evidence. What exactly does the framework replace?
+  Recorded results are in `runs/s6-reader/` and `runs/s6-split/`; the table is in `reports/slot1-report.md`.
+- **Finding:** the reader alone covered 15 of 15 functions for a third of the cost or less; the split cost
+  3× to 5.7×, and on `feat/review-moderation` the writer's thinking hit the output cap (0/7 covered).
+  **Decision: the reader alone stays the default.** A higher cap or a thinking budget could change that:
+  measure before you decide.
+- **Next problem:** every run so far used a repository already on this disk. Real users have only a file.
 
-## Chapter 2 · Two columns (no code)
-- **Idea:** LangGraph runs LangChain's agents as a flowchart: state (the messages), nodes (the model,
-  the tools), edges (what runs next), middleware (code around each call).
-- **Task:** put each part of our loop next to the framework part that does the same job.
-- **Finding:** most of it maps across. **Four rows have no match:** token budget, time limit, give-up
-  rule, failure switch. LangChain's built-in middleware has no wall-clock or token-budget limit.
-- **Next problem:** we are about to move to a framework that has no counterpart for four of our safety
-  parts. Port anyway and see what that means in practice.
+## Chapter 6 · Local copy first
+- **Idea:** a **git bundle** is a repository in one file (`git bundle create my.bundle --all`). Before any
+  run, AutoDocs turns the upload into a local copy with every branch as a local branch. The run then clones
+  that copy once more, so the upload and the copy are never edited.
+- **Code:** `intake.py` (`import_bundle`, `list_branches`, `default_base`, `fingerprint`); `--bundle` on the
+  command line.
+- **Run (free):** `uv run python steps/try_bundle_intake.py`
+- **Next problem:** the agent edits docstrings in its clone. Where does that work go?
 
-## Chapter 3 · The port
-Build one step at a time: type the new lines, run, read the output, move on.
+## Chapter 7 · PR and docstrings as a suggestion
+- **Idea:** the edits in the run's own clone are not changes to your repository. They are shown as
+  suggestions: exact path, function, status (**missing**, **added**, **updated**, **unchanged**), the new
+  docstring and, for an update, the old one, plus the same thing as a diff. Nothing is ever applied.
+- **Code:** `docstring_status()` and `docstring_patch()` in `repo_tools.py` (kept from Session 5); both are
+  saved in every run record.
+- **Run (free, no model; we play the agent):** `uv run python steps/try_docstring_suggestions.py`
+  ends with `your local copy unchanged: True`.
+- **Next problem:** a person needs a page, not a JSON file.
 
-### Step 3.1 · Wrap our tools
-- **Problem:** the framework needs its own tool type, but our validation and errors-as-data should stay.
-- **Build:** `lc_1_wrap_tools.py`: `to_langchain_tool` wraps one of our tools as a `StructuredTool`: same
-  name, description and argument model, and a function that calls our own `run_tool`.
-- **Run (free):** `uv run python steps/lc_1_wrap_tools.py` (`out_lc_1_wrap_tools.txt`). A good call comes
-  back as `{'result': …}`; `path=5` never reaches our function.
-- **Run (free):** `uv run python steps/try_tool_node.py` (`out_try_tool_node.txt`). Inside an agent the
-  model gets LangChain's own message, ending "Please fix the error and try again."
-- **Discussion, who catches it?** LangChain does, before our `run_tool`. **Problem to show:** our run
-  record counts tool errors by our `{"error": …}` shape, so this kind of error is not counted on this
-  engine.
-- **Next problem:** wrap works; now build the agent.
+## Chapter 8 · The Streamlit app
+- **Code:** `streamlit_app.py` in the project root (outside `src/` and outside `steps/`). Upload a bundle →
+  local copy → pick a branch → run → tabs: PR + release note, Docstrings (suggestions), Cost and trace,
+  Run record. The visitor's key lives in that session only.
+- **Run:** `uv run streamlit run streamlit_app.py`, open http://localhost:8501.
+- **Ask:** a visitor pastes their key and starts a run. Where does the key go, and where is it stored?
+  (Into one session's memory, passed to the model client; never written to disk or logged.)
+- **Next problem:** a public page and a public repository both make one slip expensive: a pasted key.
 
-### Step 3.2 · The agent in one call
-- **Build:** `lc_2_create_agent.py`: `usage_of` reads token counts from LangChain's messages;
-  `run_langchain_agent` builds the chat model (`init_chat_model("google_genai:<model>")`, with our timeout
-  and output cap from `config.py`) and the agent (`create_agent`: our system prompt, our `Writeup`
-  contract as `response_format`, and `ModelCallLimitMiddleware` as the step cap), and runs it with `invoke`.
-- **Run (needs the key, under $0.01):** `uv run python steps/try_lc_invoke.py`. A full write-up for
-  `feat/coupon-stacking`.
-- **Problem to show:** the trace has **one line**. `invoke` gives nothing until the run is over.
-- **Next problem:** a run you can't watch is a run you can't debug.
+## Chapter 9 · Keeping keys safe
+- **Idea:** keys live in `.env`, which git ignores. A key pasted into a settings file is one commit from a
+  public repository. `pre-commit` runs **gitleaks** on what you are about to commit; the project adds one
+  rule (`.gitleaks.toml`) for Google AI Studio's new `AQ.` keys, which gitleaks 8.30.1 does not know.
+- **Run (free, in a throwaway repo, with a fake random key):** `bash steps/try_key_check.sh`
+  (recorded in `out_try_key_check.txt`): the key commit **fails** with the value redacted, the notes
+  commit **passes**. A fake key of repeated letters would get through: a scanner is a safety net.
+- **Turn it on once per clone:** `uv run pre-commit install`.
+- **Poll:** the key was pushed an hour ago; is deleting it in a new commit enough? **No:** history, forks
+  and caches keep it. Rotate: make a new key in AI Studio, update `.env`, delete the old one.
 
-### Step 3.3 · Streaming into the trace
-- **Build:** `lc_3_stream.py` (= `src/autodocs_project/langchain_agent.py`): `agent.stream(…,
-  stream_mode="updates")` yields one update per node as it finishes; each becomes a trace line. The
-  command line gains `--engine` (`cli.py`; the hand loop stays the default).
-- **Run (needs the key, about $0.004):**
-  `uv run python -m autodocs_project feat/coupon-stacking --engine langchain`
-- **Predict:** model, then tools, in turn, until a model update gives the answer. Two `open_file` lines
-  under one step: the model asked for two at once; the tools node ran both and returned both results
-  together, the Session 2 rule done by the framework.
-- **Poll, keep or reject?** Add `SummarizationMiddleware` and `ModelRetryMiddleware` "while we're here".
-  Reject: this session ports, it doesn't add, and retries already exist (Session 4 and
-  `max_retries=2`); a second layer would multiply attempts.
-- **Next problem:** one run proves nothing. Measure both engines on the same branches.
+## Chapter 10 · An unseen repository, the report and the ship
+- **Run:** upload a bundle of a repository AutoDocs has never seen, and document one branch. Recorded
+  examples: `feat/gift-cards` (11 of 12 covered, missed `Order.to_dict`) and `feat/shipping-zones`
+  (2 of 2, and it corrected a stale docstring). A miss and a catch on the same day is the honest picture.
+- **Report:** `uv run python -m autodocs_project.report runs/app` (or any run folder); the S6 section of
+  `reports/slot1-report.md` has the model split, the unseen branches and the secret scan.
+- **Ship (Cloud Run, built from the `Dockerfile`):** the exact commands are in `commands.md`
+  ("Deploy to Cloud Run").
+- **Last question:** in one sentence for a hiring manager, what does AutoDocs do, and what number proves it?
+  (For example: documents a branch for under a cent, and the trace adds up to the bill.)
 
-## Chapter 4 · Both engines, three branches
-- **Problem:** impressions are not evidence.
-- **Build:** `compare_1.py` (= `src/autodocs_project/compare.py`): two run records as one table, plus the
-  tools each run called, in order.
-- **Run (needs the key, about $0.02 for all six; records are in `runs/s5-hand` and `runs/s5-langchain`):**
-  ```bash
-  uv run python -m autodocs_project feat/coupon-stacking --out runs/s5-hand
-  uv run python -m autodocs_project feat/coupon-stacking --engine langchain --out runs/s5-langchain
-  # the same two for feat/review-moderation and fix/stock-race
-  ```
-- **Run (free):**
-  ```bash
-  uv run python -m autodocs_project.compare runs/s5-hand/feat_coupon-stacking.json runs/s5-langchain/feat_coupon-stacking.json
-  uv run python -m autodocs_project.report runs/s5-hand
-  uv run python -m autodocs_project.report runs/s5-langchain
-  ```
-- **Finding (our recording, 2026-11-27):** $0.00873 on the hand loop, $0.01014 on LangChain; 15 of 15 functions
-  covered by both. On `feat/coupon-stacking` LangChain opened both changed files (1.6× the cost); the
-  other two branches cost about the same. The ratio moves from run to run (1.6× to 2.4× in our
-  recordings): it depends on how much the model chose to read, not on the framework. Your numbers will
-  differ a little.
-- **Problem to show (what the framework path doesn't do, read from `langchain_agent.py`):** only the step
-  cap applies. No token budget, no time limit, no give-up guard, no failure switch, although the banner
-  still prints the limits. It also chose for us: native structured output, its own argument check and
-  error text, and `GOOGLE_API_KEY` is read before `GEMINI_API_KEY` when no key is passed (`unset` it).
-- **Task:** three sentences for the team: what the framework does that nobody asked for, and what it
-  doesn't do that we rely on.
-- **Next problem:** frameworks change faster than your code.
+## What each chapter touches
 
-## Chapter 5 · A breaking framework change
-- **Problem:** a teammate's script, written last year from a LangChain 0.3 tutorial with `AgentExecutor`,
-  breaks when the project upgrades to 1.5.0.
-- **Run (free, no model call):** `bash steps/try_upgrade_break.sh` (recorded in `out_upgrade_break.txt`):
-  works on 0.3.30; `ImportError: cannot import name 'AgentExecutor'` on 1.5.0; works again with
-  `langchain-classic` 1.0.8 (`old_tutorial_agent.py`, `old_tutorial_agent_classic.py`).
-- **Vote, quick fix or proper fix?** Read the release notes first (`docs.langchain.com/oss/python/releases/langchain-v1`
-  and `…/migrate/langchain-v1`: the old classes moved to `langchain-classic`, new agents use
-  `create_agent`). Take the quick fix to unblock the team today, then plan the proper fix: move the
-  script to `create_agent`, as Chapter 3 did.
-
-## Chapter 6 · The bill
-- **Poll again:** which engine would you maintain now, and what would make you switch?
-- **Answer:** a framework earns its place when you need what it adds and would otherwise build it
-  yourself: persistence across runs, pausing for a person, streaming to a UI, many agents in one graph.
-  Not to save fifty lines. Whatever you adopt, check its column against yours: here, four safety rows had
-  no counterpart.
-
-## The finished code
-
-| Step file | Equals | Chapter |
+| Chapter | Files | Free to run |
 |---|---|---|
-| `lc_3_stream.py` | `src/autodocs_project/langchain_agent.py` | 3 |
-| `compare_1.py` | `src/autodocs_project/compare.py` | 4 |
-
-`lc_1_wrap_tools.py` and `lc_2_create_agent.py` are earlier points of `langchain_agent.py`.
-`bash steps/check_steps.sh` checks the table and that every file compiles. `session4_final/cli.py` is
-the only earlier-session file kept here: it shows `cli.py` as it was before `--engine`.
-
-## Which files each chapter uses
-
-| Chapter | Step files (build) | Demo scripts (run) | Recorded outputs | Package files it changes |
-|---|---|---|---|---|
-| 0 · Starting point | `session4_final/cli.py` (read only) | none | none | none |
-| 1 · Two engines | none | the command line | none | none |
-| 2 · Two columns | none | none | none | none |
-| 3 · The port | `lc_1_wrap_tools.py`, `lc_2_create_agent.py`, `lc_3_stream.py` | `try_tool_node.py`, `try_lc_invoke.py` | `out_lc_1_wrap_tools.txt`, `out_try_tool_node.txt` | new `langchain_agent.py`; `cli.py` gains `--engine`; `pyproject.toml`, `requirements.txt` gain the framework packages |
-| 4 · Three branches | `compare_1.py` | `compare`, `report` | `runs/s5-hand/`, `runs/s5-langchain/` | new `compare.py` |
-| 5 · Breaking change | none | `old_tutorial_agent.py`, `old_tutorial_agent_classic.py`, `try_upgrade_break.sh` | `out_upgrade_break.txt` | none |
-| 6 · The bill | none | none | none | none |
-
-## Three rules to remember
-1. Map before you migrate: check every column of yours against the framework's.
-2. Measure engines with run records, on the same inputs.
-3. Read the release notes before changing code.
+| 1 · Bill vs trace | `reports/slot1-report.md` | reading only |
+| 2 · The bill | `llm.py`, `config.py` | `try_bill.py` |
+| 3 · The tracer | `tracing.py` | `try_tracer_off.py` |
+| 4 · One traced helper | `agent.py` | the output-cap stop is in `docs/stop-condition.md` |
+| 5 · A model per step | `agent.py`, `cli.py` | recorded runs in `runs/s6-*` |
+| 6 · Local copy first | `intake.py`, `cli.py` | `try_bundle_intake.py` |
+| 7 · Docstring suggestions | `repo_tools.py` | `try_docstring_suggestions.py` |
+| 8 · The app | `streamlit_app.py`, `.streamlit/` | `uv run streamlit run streamlit_app.py` |
+| 9 · Keys | `.gitleaks.toml`, `.pre-commit-config.yaml` | `try_key_check.sh` |
+| 10 · Ship | `Dockerfile`, `.dockerignore` | needs a Google Cloud project |

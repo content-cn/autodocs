@@ -58,3 +58,9 @@ done so far.
 7. **Impossible runs never start.** Everything that can be checked for free
 (key, priced model, limits, repository, branches, a non-empty diff) is checked
 before the first model call: `Not started: …`, exit code 2.
+
+## Session 6 addition: the output cap
+
+A model reply that stops because it reached `max_output_tokens` (`cut_off`) ends the run at once with
+"output cap reached (thinking counts toward it)". Thinking tokens count toward that cap, so a short
+visible answer can still hit it. The token budget now counts input, output and thinking tokens.

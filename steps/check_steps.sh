@@ -1,18 +1,13 @@
 #!/usr/bin/env bash
-# Check the Session 5 steps. Run from the project folder: bash steps/check_steps.sh
-# 1. The finished steps equal the package files (comments aside). 2. Every file compiles.
+# Check the Session 6 steps. Run from the project folder: bash steps/check_steps.sh
+# Every file compiles, the free demos run, and the recorded outputs still match (no model calls).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-python3 - <<'PY'
-import ast, sys
-pairs = [("steps/lc_3_stream.py", "src/autodocs_project/langchain_agent.py"),
-         ("steps/compare_1.py", "src/autodocs_project/compare.py")]
-ok = True
-for step, final in pairs:
-    same = (ast.dump(ast.parse(open(step).read())) == ast.dump(ast.parse(open(final).read())))
-    print(f"{step} == {final}: {same}")
-    ok &= same
-sys.exit(0 if ok else 1)
-PY
-python3 -m py_compile steps/*.py steps/session4_final/*.py && echo "all steps compile"
+python3 -m py_compile steps/*.py && echo "all steps compile"
+for demo in try_bill try_tracer_off; do
+  uv run python "steps/$demo.py" | diff - "steps/out_$demo.txt" \
+    && echo "$demo: output matches"
+done
+uv run python steps/try_bundle_intake.py > /dev/null && echo "try_bundle_intake: runs"
+uv run python steps/try_docstring_suggestions.py | tail -1
 find steps -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
