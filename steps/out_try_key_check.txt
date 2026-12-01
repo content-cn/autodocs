@@ -1,0 +1,29 @@
+pre-commit installed at .git/hooks/pre-commit
+--- commit a settings file with a fake key (should FAIL) ---
+Detect hardcoded secrets.................................................Failed
+- hook id: gitleaks
+- exit code: 1
+
+○
+    │╲
+    │ ○
+    ○ ░
+    ░    gitleaks
+
+Finding:     GEMINI_API_KEY = "REDACTED"  # fake key
+Secret:      REDACTED
+RuleID:      google-ai-studio-auth-key
+Entropy:     5.208868
+File:        settings.py
+Line:        1
+Fingerprint: settings.py:google-ai-studio-auth-key:1
+
+5:39PM WRN leaks found: 1
+
+(exit code 1)
+--- commit a notes file (should PASS) ---
+Detect hardcoded secrets.................................................Passed
+[main (root-commit) be92e20] notes only
+ 1 file changed, 1 insertion(+)
+ create mode 100644 NOTES.md
+(exit code 0)
