@@ -1,0 +1,3 @@
+open_file · ['path']
+{'result': '(the text of shoplite/services/pricing.py)'}
+ValidationError · 1 validation error for open_file_args

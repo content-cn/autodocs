@@ -8,6 +8,10 @@ requires-python = ">=3.12"
 dependencies = [
     "google-genai>=3.6.1",
     "httpx2>=2.16",  # the SDK's HTTP client; imported for its timeout error
+    "langchain==1.5.0",  # NEW (Session 5): the framework engine
+    "langchain-core>=1.8.0",
+    "langchain-google-genai>=4.5.0",
+    "langgraph>=1.2.22",
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "ruff>=0.17.6",
