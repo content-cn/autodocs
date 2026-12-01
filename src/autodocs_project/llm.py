@@ -51,13 +51,17 @@ class ModelTimeout(ModelError):
 class Usage:
     """Tokens used by one or more model calls."""
 
-    input_tokens: int = 0
-    output_tokens: int = 0
+    input_tokens: int = 0  # includes cached_tokens
+    output_tokens: int = 0  # the answer text only; thinking is kept apart (CHANGED, Session 6)
+    thinking_tokens: int = 0
+    cached_tokens: int = 0
 
     def add(self, other: "Usage") -> None:
         """Add another call's tokens to this total."""
         self.input_tokens += other.input_tokens
         self.output_tokens += other.output_tokens
+        self.thinking_tokens += other.thinking_tokens
+        self.cached_tokens += other.cached_tokens
 
 
 @dataclass
@@ -88,6 +92,7 @@ class ModelReply:
     tool_calls: list[ToolCall]
     usage: Usage
     message: Message
+    cut_off: bool = False  # the answer hit max_output_tokens (thinking counts toward it)
 
 
 class ModelClient(Protocol):
@@ -106,9 +111,12 @@ class ModelClient(Protocol):
 
 
 def cost_usd(model: str, usage: Usage) -> float:
-    """Cost of the usage at the published rates."""
+    """Cost at the published rates: cached input is cheaper; thinking is billed as output."""
     price = PRICES_USD_PER_MILLION[model]
-    return (usage.input_tokens * price["input"] + usage.output_tokens * price["output"]) / 1e6
+    fresh_input = usage.input_tokens - usage.cached_tokens
+    output = usage.output_tokens + usage.thinking_tokens
+    return (fresh_input * price["input"] + usage.cached_tokens * price["cached"]
+            + output * price["output"]) / 1_000_000
 
 
 def classify_429(exc: errors.ClientError) -> ModelError:
@@ -220,10 +228,13 @@ class GeminiClient:
         text = "".join(part.text for part in content.parts or []
                        if part.text and not part.thought)
         meta = response.usage_metadata
-        usage = Usage(meta.prompt_token_count or 0,
-                      (meta.candidates_token_count or 0) + (meta.thoughts_token_count or 0))
+        usage = Usage(input_tokens=meta.prompt_token_count or 0,
+                      output_tokens=meta.candidates_token_count or 0,
+                      thinking_tokens=meta.thoughts_token_count or 0,
+                      cached_tokens=meta.cached_content_token_count or 0)
         message = Message(role="model", text=text, tool_calls=calls, raw=content)
-        return ModelReply(text, calls, usage, message)
+        cut_off = response.candidates[0].finish_reason == types.FinishReason.MAX_TOKENS
+        return ModelReply(text, calls, usage, message, cut_off=cut_off)
 
     def count_tokens(self, history: list[Message]) -> int:
         """Ask Gemini how many input tokens the messages are (the system prompt isn't counted)."""

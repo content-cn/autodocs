@@ -18,26 +18,38 @@ MODEL_NAME = "gemini-3.5-flash-lite"
 # https://ai.google.dev/gemini-api/docs/pricing (checked
 # 2026-11-13). Output prices include thinking tokens. Re-check
 # before every batch: prices change.
+# CHANGED (Session 6): every model also has a "cached" price, the rate for input the provider
+# already processed and can reuse (about a tenth of the input price).
 PRICES_USD_PER_MILLION = {
-    "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
+    "gemini-3.5-flash-lite": {"input": 0.30, "cached": 0.03, "output": 2.50},
     # until 2026-12-31
-    "gemini-3.6-flash": {"input": 0.75, "output": 3.75},
+    "gemini-3.6-flash": {"input": 0.75, "cached": 0.075, "output": 3.75},
 }
 
-# NEW: the project folder, found by walking up from this file until a
-# folder holds shoplite/ (the repository AutoDocs documents). It works
-# from steps/ and from src/ alike, as PRACTICE_ROOT did in Session 2.
+# CHANGED (Session 6): the project folder is the one that holds pyproject.toml, so it is found
+# the same way on this machine and inside the Cloud Run image (which has no shoplite/ folder).
 PROJECT_ROOT = next(
     folder
     for folder in Path(__file__).resolve().parents
-    if (folder / "shoplite").is_dir()
+    if (folder / "pyproject.toml").is_file()
 )
 
-# NEW: the repository to document, where each run's clone is made
-# (never the original), and where run records are saved.
+# The sample repository, where each run's clone is made (never the original), and where run
+# records are saved. WORK_ROOT can be moved with AUTODOCS_WORK_DIR (Cloud Run: /tmp/autodocs).
 SHOPLITE_REPO = PROJECT_ROOT / "shoplite"
-WORK_ROOT = PROJECT_ROOT / ".work"
+WORK_ROOT = Path(os.environ.get("AUTODOCS_WORK_DIR", PROJECT_ROOT / ".work"))
 RUNS_DIR = PROJECT_ROOT / "runs"
+
+# NEW (Session 6): uploaded bundles and the local copies made from them, before any run.
+UPLOADS_DIR = WORK_ROOT / "uploads"
+REPOS_DIR = WORK_ROOT / "repos"
+
+# NEW (Session 6): the writer model for the final answer, if you want a stronger one than
+# MODEL_NAME (empty = the same model writes). Langfuse keys are read by tracing.py; with no keys,
+# tracing is off and nothing else changes.
+WRITER_MODEL = os.environ.get("AUTODOCS_WRITER_MODEL", "")
+LANGFUSE_KEYS_SET = bool(os.environ.get("LANGFUSE_PUBLIC_KEY")
+                         and os.environ.get("LANGFUSE_SECRET_KEY"))
 
 # NEW (Session 4): the retry policy and the per-call output cap, in one place. The SDK retries
 # these status codes with exponential back-off; 400 (bad request) and 429 (quota) are

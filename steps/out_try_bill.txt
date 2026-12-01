@@ -1,0 +1,3 @@
+as recorded:      $0.01892
+if 4,000 cached:  $0.01622
+without thinking: $0.00419
