@@ -42,3 +42,19 @@ for its shape. Content is checked against the code: the functions in the write-u
 against the functions found in the code (`changed`), the docstring map
 (`docstrings`) in the run record, and invented claims by a person reading
 the write-up.
+
+Rules learned from failures (Session 4):
+
+5. **Every run has hard limits, and each has its own stop reason.** The step
+cap, a token budget (written into every turn as advice, and enforced as a
+stop), a wall-clock limit (checked between steps, so it never cuts a call
+short), and a give-up after 4 rounds in which every tool call failed (a nudge
+at 2). Advice in a prompt is not a limit.
+6. **A failure inside the run is data; a failure of the model call ends it
+honestly.** A tool failure goes back to the model as `{"error": …}` and the run
+continues. A model error (after the SDK's retries for temporary errors) ends the
+run with `model error: <type>`, and the run record is still written with the work
+done so far.
+7. **Impossible runs never start.** Everything that can be checked for free
+(key, priced model, limits, repository, branches, a non-empty diff) is checked
+before the first model call: `Not started: …`, exit code 2.
