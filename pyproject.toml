@@ -1,12 +1,13 @@
 [project]
 name = "autodocs-project"
 version = "0.1.0"
-description = "Add your description here"
+description = "AutoDocs: an agent that documents a finished branch (built session by session)."
 readme = "README.md"
 
 requires-python = ">=3.12"
 dependencies = [
     "google-genai>=3.6.1",
+    "httpx2>=2.16",  # the SDK's HTTP client; imported for its timeout error
     "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "ruff>=0.17.6",
@@ -27,3 +28,6 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 filterwarnings = ["ignore::SyntaxWarning"]
+
+[tool.ruff]
+line-length = 100
