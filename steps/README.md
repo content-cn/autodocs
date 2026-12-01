@@ -1,125 +1,157 @@
-# Session 4 storyline: when things go wrong
+# Session 5 storyline: the same loop on a framework
 
-Session 3 ended with AutoDocs v1: three tools on a clone of ShopLite, an answer checked against a
-contract, a run record. It works when everything goes right. Today it meets the real world.
+Sessions 1 to 4 built AutoDocs with a hand-written agent loop and all its safety parts: tools, a
+contract, typed errors, retries, hard limits. Frameworks promise to do most of that for you. Today we
+check that promise on our own agent: we build the same agent on LangChain, measure both on the same
+branches, and see what happens when a framework upgrade breaks old code.
 
-A teammate runs it on `chore/reports-refactor`. One changed file, `shoplite/services/reports/stock.py`,
-has a syntax error. v1 still calls `low_stock` "implemented", from the function's name alone, and
-says nothing. On another day the provider answers 503 "high demand", and v1 stops with a traceback
-and leaves no record. Four kinds of failure, four mechanisms:
-
-| Failure | Example | What handles it |
-|---|---|---|
-| Bad input | no key, branch `feat/nope`, nothing to document | refuse **before** any spending |
-| A tool fails | a file is missing, a file doesn't parse | return it to the model **as data**; code corrects what it knows for certain |
-| The provider fails | 503, 400, 429 | **type** each error; retry only what time can fix |
-| The run won't stop | too many steps, tokens or seconds, every tool failing | **hard limits**, each with its own stop reason |
+The question is not "which has fewer lines". It is: **what does the framework do that nobody asked for,
+and what does it not do that we rely on?**
 
 Each chapter below exists because the one before left a problem. Run commands from the project folder
-(`~/Desktop/autodocs_project`). The finished code is in `src/autodocs_project/`. Files are named after the
-module they build, numbered from 1 in the order they are built (`llm_1_typed_errors.py`, then `llm_2_….py` if it
-changed again); `tryN_*.py` runs chapter N. Model name, key, prices,
-retry settings and folders always come from `src/autodocs_project/config.py`.
+(`~/Desktop/autodocs_project`). The finished code is in `src/autodocs_project/`. Files are named after
+the module they build, numbered from 1 in the order they are built; `try_*.py` are small demos; the
+`out_*.txt` files are their recorded outputs. Model name, key, prices, timeouts and folders always come
+from `src/autodocs_project/config.py`.
 
-## Chapter 0 · The starting point (Session 3, kept as it was)
+## Chapter 0 · The starting point (Session 4, kept as it was)
 
-`session3_final/` holds the finished Session 3 files, for reading only (`config`, `llm`, `tools`,
-`writeup`, `repo_tools`, `agent`, `cli`). Nothing in it is run. Session 4 changes each of them.
+`session4_final/cli.py` is the finished Session 4 command line, for reading only. It is the only
+existing package file Session 5 changes (it gains `--engine`). `agent.py`, `llm.py`, `tools.py`,
+`writeup.py`, `repo_tools.py` and `report.py` are not touched: the hand loop stays, and stays the default.
 
-## Chapter 1 · Check before spending
-- **Problem:** a run that can't succeed still costs money: no key, an unpriced model, a wrong branch, a branch with no changes.
-- **Build:** `cli_1_check_inputs.py` adds `InputError` and `validate()`: key, priced model, limits, repository, both branches, a non-empty diff. `main` prints `Not started: …` and exits with code 2.
-- **Run (free):** `uv run python steps/try1_check_inputs.py` → four refusals, no model call (`out_try1_check_inputs.txt`).
-- **Next problem:** inside a run, a tool can still throw.
-
-## Chapter 2 · Errors are data
-- **Problem:** one failed tool call kills the whole run.
-- **Build:** `tools_1_errors_as_data.py`: `ToolError` for expected failures, and `run_tool` turns any exception into `{"error": …}`. `agent_1_tool_errors.py`: the loop counts tool errors, and the prompt says what to do with one: try another way once, then record it and carry on.
-- **Run (free):** `uv run python steps/try2_errors_as_data.py` (`out_try2_errors_as_data.txt`).
-- **Next problem:** the model still guesses about a file it could not read.
-
-## Chapter 3 · Facts beat guesses
-- **Problem:** `low_stock` is "implemented" although its file doesn't parse, and nothing says so.
-- **Build:** `repo_tools_1_parse_notes.py`: `parse_problem` says whether a Python file parses; `read_diff` and `open_file` add a note naming files that don't. It also carries the Session 3 docstring map (`docstring_status`), the code's own record of which changed functions have a docstring. `writeup_1_facts.py`: a fourth body status, `file does not parse`, and `correct_against_facts`, which overrides the model only where code knows for certain and records each correction.
-- **Run (free):** `uv run python steps/try3_warm_up.py` (the parser reports the line), then `steps/try3_corrections.py`.
-- **Run (with key, about $0.003):** `uv run python -m autodocs_project chore/reports-refactor`. `low_stock` now reads `file does not parse`; the record has `corrections` and `docstrings`.
-- **Next problem:** provider errors are all treated the same. Also: don't wrap the whole run in `try/except` and rerun it. It retries bad input like busy servers, multiplies the bill, and hides the cause.
-
-## Chapter 4 · Typed errors, and retries for temporary errors only
-- **Problem:** a 503 is worth retrying, a 400 never, and a 429 means "wait a minute" or "come back tomorrow".
-- **Build:** `config_1_settings.py`: the retry policy joins the other settings in `config.py` (retry 408, 500, 502, 503, 504; 3 attempts; 60 s timeout; a 4,096-token cap per call). `llm_1_typed_errors.py`: one exception class per failure, `classify_429`, a client with the timeout and the named retry codes, and `call`, which maps the SDK's errors to ours.
-- **Run (free):** `uv run python steps/try4_classify_429.py` → `RateLimited` and `QuotaExceeded`.
-- **Next problem:** someone will say "let's retry everything, to be safe".
-
-## Chapter 5 · Retrying a 400
-- **Problem:** add 400 to the retry list and see what it buys.
-- **Run (with key, no cost: rejected requests aren't billed):** `uv run python steps/try5_retry_storm.py` and `steps/try5_retry_storm_sdk.py`. The same request gets the same 400 every time; four attempts take seconds instead of a fraction of one. Retrying a bad request costs time and hides the bug. Nothing to keep: the code is not changed.
-- **Next problem:** we can't wait for a real outage to test failure handling, and a run must always end.
-
-## Chapter 6 · Failures on purpose, and hard limits
-- **Problem:** untested failure handling, and runs with no ceiling.
-- **Build:** `tools_2_failure_injector.py`: `AUTODOCS_FAIL_TOOL_CALLS` (`every`, or call numbers such as `2,3`) fails chosen tool calls without running them. `agent_2_limits.py`: `Limits` (steps, token budget, seconds), a budget line in every turn, a give-up after 4 rounds in which every tool failed (a nudge at 2), and model errors caught in the loop (`model error: <type>`, run record still written). `cli_2_cli_limits.py`: the command line passes the limits and the switch.
-- **Run (free):** `uv run python steps/try6_injector.py`.
-- **Run (with key, about $0.01):**
+## Chapter 1 · Two engines, one branch
+- **Problem:** is a framework worth it? Start from a result, not an opinion.
+- **Run (needs the key, about $0.007 for both):**
   ```bash
-  AUTODOCS_FAIL_TOOL_CALLS=1     uv run python -m autodocs_project feat/coupon-stacking
-  AUTODOCS_FAIL_TOOL_CALLS=every uv run python -m autodocs_project feat/coupon-stacking
-  uv run python -m autodocs_project feat/review-moderation --budget-tokens 5000
+  uv run python -m autodocs_project feat/review-moderation
+  uv run python -m autodocs_project feat/review-moderation --engine langchain
   ```
-  With `=1` the run recovers. With `every` it ends "done" but its summary was written from the branch name alone: read the **coverage** column of the report, not the summary. With a 5,000-token budget the model does not finish early: the hard stop does.
-- **Then:** `uv run python -m autodocs_project.report runs` prints the cost table.
+  Same tools, same contract, two engines: about the same write-up (7 of 7 functions) and cost. Our
+  `run_agent` is 66 lines; the framework's agent is one `create_agent` call.
+- **Poll (don't answer yet):** which would you rather maintain, and what would you want to know first?
+- **Next problem:** "fewer lines" is not evidence. What exactly does the framework replace?
+
+## Chapter 2 · Two columns (no code)
+- **Idea:** LangGraph runs LangChain's agents as a flowchart: state (the messages), nodes (the model,
+  the tools), edges (what runs next), middleware (code around each call).
+- **Task:** put each part of our loop next to the framework part that does the same job.
+- **Finding:** most of it maps across. **Four rows have no match:** token budget, time limit, give-up
+  rule, failure switch. LangChain's built-in middleware has no wall-clock or token-budget limit.
+- **Next problem:** we are about to move to a framework that has no counterpart for four of our safety
+  parts. Port anyway and see what that means in practice.
+
+## Chapter 3 · The port
+Build one step at a time: type the new lines, run, read the output, move on.
+
+### Step 3.1 · Wrap our tools
+- **Problem:** the framework needs its own tool type, but our validation and errors-as-data should stay.
+- **Build:** `lc_1_wrap_tools.py`: `to_langchain_tool` wraps one of our tools as a `StructuredTool`: same
+  name, description and argument model, and a function that calls our own `run_tool`.
+- **Run (free):** `uv run python steps/lc_1_wrap_tools.py` (`out_lc_1_wrap_tools.txt`). A good call comes
+  back as `{'result': …}`; `path=5` never reaches our function.
+- **Run (free):** `uv run python steps/try_tool_node.py` (`out_try_tool_node.txt`). Inside an agent the
+  model gets LangChain's own message, ending "Please fix the error and try again."
+- **Discussion, who catches it?** LangChain does, before our `run_tool`. **Problem to show:** our run
+  record counts tool errors by our `{"error": …}` shape, so this kind of error is not counted on this
+  engine.
+- **Next problem:** wrap works; now build the agent.
+
+### Step 3.2 · The agent in one call
+- **Build:** `lc_2_create_agent.py`: `usage_of` reads token counts from LangChain's messages;
+  `run_langchain_agent` builds the chat model (`init_chat_model("google_genai:<model>")`, with our timeout
+  and output cap from `config.py`) and the agent (`create_agent`: our system prompt, our `Writeup`
+  contract as `response_format`, and `ModelCallLimitMiddleware` as the step cap), and runs it with `invoke`.
+- **Run (needs the key, under $0.01):** `uv run python steps/try_lc_invoke.py`. A full write-up for
+  `feat/coupon-stacking`.
+- **Problem to show:** the trace has **one line**. `invoke` gives nothing until the run is over.
+- **Next problem:** a run you can't watch is a run you can't debug.
+
+### Step 3.3 · Streaming into the trace
+- **Build:** `lc_3_stream.py` (= `src/autodocs_project/langchain_agent.py`): `agent.stream(…,
+  stream_mode="updates")` yields one update per node as it finishes; each becomes a trace line. The
+  command line gains `--engine` (`cli.py`; the hand loop stays the default).
+- **Run (needs the key, about $0.004):**
+  `uv run python -m autodocs_project feat/coupon-stacking --engine langchain`
+- **Predict:** model, then tools, in turn, until a model update gives the answer. Two `open_file` lines
+  under one step: the model asked for two at once; the tools node ran both and returned both results
+  together, the Session 2 rule done by the framework.
+- **Poll, keep or reject?** Add `SummarizationMiddleware` and `ModelRetryMiddleware` "while we're here".
+  Reject: this session ports, it doesn't add, and retries already exist (Session 4 and
+  `max_retries=2`); a second layer would multiply attempts.
+- **Next problem:** one run proves nothing. Measure both engines on the same branches.
+
+## Chapter 4 · Both engines, three branches
+- **Problem:** impressions are not evidence.
+- **Build:** `compare_1.py` (= `src/autodocs_project/compare.py`): two run records as one table, plus the
+  tools each run called, in order.
+- **Run (needs the key, about $0.02 for all six; records are in `runs/s5-hand` and `runs/s5-langchain`):**
+  ```bash
+  uv run python -m autodocs_project feat/coupon-stacking --out runs/s5-hand
+  uv run python -m autodocs_project feat/coupon-stacking --engine langchain --out runs/s5-langchain
+  # the same two for feat/review-moderation and fix/stock-race
+  ```
+- **Run (free):**
+  ```bash
+  uv run python -m autodocs_project.compare runs/s5-hand/feat_coupon-stacking.json runs/s5-langchain/feat_coupon-stacking.json
+  uv run python -m autodocs_project.report runs/s5-hand
+  uv run python -m autodocs_project.report runs/s5-langchain
+  ```
+- **Finding (our recording, 2026-11-27):** $0.00873 on the hand loop, $0.01014 on LangChain; 15 of 15 functions
+  covered by both. On `feat/coupon-stacking` LangChain opened both changed files (1.6× the cost); the
+  other two branches cost about the same. The ratio moves from run to run (1.6× to 2.4× in our
+  recordings): it depends on how much the model chose to read, not on the framework. Your numbers will
+  differ a little.
+- **Problem to show (what the framework path doesn't do, read from `langchain_agent.py`):** only the step
+  cap applies. No token budget, no time limit, no give-up guard, no failure switch, although the banner
+  still prints the limits. It also chose for us: native structured output, its own argument check and
+  error text, and `GOOGLE_API_KEY` is read before `GEMINI_API_KEY` when no key is passed (`unset` it).
+- **Task:** three sentences for the team: what the framework does that nobody asked for, and what it
+  doesn't do that we rely on.
+- **Next problem:** frameworks change faster than your code.
+
+## Chapter 5 · A breaking framework change
+- **Problem:** a teammate's script, written last year from a LangChain 0.3 tutorial with `AgentExecutor`,
+  breaks when the project upgrades to 1.5.0.
+- **Run (free, no model call):** `bash steps/try_upgrade_break.sh` (recorded in `out_upgrade_break.txt`):
+  works on 0.3.30; `ImportError: cannot import name 'AgentExecutor'` on 1.5.0; works again with
+  `langchain-classic` 1.0.8 (`old_tutorial_agent.py`, `old_tutorial_agent_classic.py`).
+- **Vote, quick fix or proper fix?** Read the release notes first (`docs.langchain.com/oss/python/releases/langchain-v1`
+  and `…/migrate/langchain-v1`: the old classes moved to `langchain-classic`, new agents use
+  `create_agent`). Take the quick fix to unblock the team today, then plan the proper fix: move the
+  script to `create_agent`, as Chapter 3 did.
+
+## Chapter 6 · The bill
+- **Poll again:** which engine would you maintain now, and what would make you switch?
+- **Answer:** a framework earns its place when you need what it adds and would otherwise build it
+  yourself: persistence across runs, pausing for a person, streaming to a UI, many agents in one graph.
+  Not to save fifty lines. Whatever you adopt, check its column against yours: here, four safety rows had
+  no counterpart.
 
 ## The finished code
 
 | Step file | Equals | Chapter |
 |---|---|---|
-| `repo_tools_1_parse_notes.py` | `src/autodocs_project/repo_tools.py` | 3 |
-| `writeup_1_facts.py` | `writeup.py` | 3 |
-| `config_1_settings.py` | `config.py` | 4 |
-| `llm_1_typed_errors.py` | `llm.py` | 4 |
-| `tools_2_failure_injector.py` | `tools.py` | 6 |
-| `agent_2_limits.py` | `agent.py` | 6 |
-| `cli_2_cli_limits.py` | `cli.py` | 6 |
+| `lc_3_stream.py` | `src/autodocs_project/langchain_agent.py` | 3 |
+| `compare_1.py` | `src/autodocs_project/compare.py` | 4 |
 
-`cli_1_check_inputs.py`, `tools_1_errors_as_data.py` and `agent_1_tool_errors.py` are earlier
-points of `cli.py`, `tools.py` and `agent.py`; `cli_2_cli_limits.py`, `tools_2_failure_injector.py` and `agent_2_limits.py` are the finished ones. `bash steps/check_steps.sh` checks the table and that every
-file compiles; `out_try*.txt` are the recorded outputs of the free demos.
+`lc_1_wrap_tools.py` and `lc_2_create_agent.py` are earlier points of `langchain_agent.py`.
+`bash steps/check_steps.sh` checks the table and that every file compiles. `session4_final/cli.py` is
+the only earlier-session file kept here: it shows `cli.py` as it was before `--engine`.
 
 ## Which files each chapter uses
 
 | Chapter | Step files (build) | Demo scripts (run) | Recorded outputs | Package files it changes |
 |---|---|---|---|---|
-| 0 · Starting point | `session3_final/` (7 files, read only) | none | none | none |
-| 1 · Check before spending | `cli_1_check_inputs.py` | `try1_check_inputs.py` | `out_try1_check_inputs.txt` | `cli.py` |
-| 2 · Errors are data | `tools_1_errors_as_data.py`, `agent_1_tool_errors.py` | `try2_errors_as_data.py` | `out_try2_errors_as_data.txt` | `tools.py`, `agent.py` |
-| 3 · Facts beat guesses | `repo_tools_1_parse_notes.py`, `writeup_1_facts.py` | `try3_warm_up.py`, `try3_corrections.py` | `out_try3_warm_up.txt`, `out_try3_corrections.txt` | `repo_tools.py`, `writeup.py` |
-| 4 · Typed errors and retries | `config_1_settings.py`, `llm_1_typed_errors.py` | `try4_classify_429.py` | `out_try4_classify_429.txt` | `config.py`, `llm.py` |
-| 5 · Retrying a 400 | none (nothing is kept) | `try5_retry_storm.py`, `try5_retry_storm_sdk.py` | none (needs your key) | none |
-| 6 · Failures on purpose, limits | `tools_2_failure_injector.py`, `agent_2_limits.py`, `cli_2_cli_limits.py` | `try6_injector.py` | `out_try6_injector.txt` | `tools.py`, `agent.py`, `cli.py`; `report.py` prints the cost table |
+| 0 · Starting point | `session4_final/cli.py` (read only) | none | none | none |
+| 1 · Two engines | none | the command line | none | none |
+| 2 · Two columns | none | none | none | none |
+| 3 · The port | `lc_1_wrap_tools.py`, `lc_2_create_agent.py`, `lc_3_stream.py` | `try_tool_node.py`, `try_lc_invoke.py` | `out_lc_1_wrap_tools.txt`, `out_try_tool_node.txt` | new `langchain_agent.py`; `cli.py` gains `--engine`; `pyproject.toml`, `requirements.txt` gain the framework packages |
+| 4 · Three branches | `compare_1.py` | `compare`, `report` | `runs/s5-hand/`, `runs/s5-langchain/` | new `compare.py` |
+| 5 · Breaking change | none | `old_tutorial_agent.py`, `old_tutorial_agent_classic.py`, `try_upgrade_break.sh` | `out_upgrade_break.txt` | none |
+| 6 · The bill | none | none | none | none |
 
-## Files left over
-
-Every file in `steps/` is used by a chapter except these two, which support the whole folder:
-
-| File | What it is |
-|---|---|
-| `README.md` | This storyline |
-| `check_steps.sh` | Checks that the finished step files equal the package and that every file compiles |
-
-Outside `steps/`, these files are not tied to one chapter:
-
-| File | Why |
-|---|---|
-| `src/autodocs_project/__init__.py`, `__main__.py` | The entry points, unchanged since Session 3 |
-| `tests/` | The 53 tests for the finished package (not run by any chapter; `uv run pytest -q`) |
-| `docs/stop-condition.md`, `docs/tool-standard.md` | Updated for Session 4: limits and failures as data |
-| `reports/slot1-report.md` | The cost report; the S4 section waits for your real runs |
-| `commands.md`, `README.md`, `pyproject.toml`, `requirements.txt` | Project notes and setup |
-
-## Six rules to remember
-1. Check everything free before the first model call.
-2. Errors are data: nothing escapes a tool.
-3. Code overrides the model only with facts it can check, and records each override.
-4. Retry only 408 and 5xx, with a timeout and a maximum number of attempts; never 400.
-5. Tell a per-minute 429 (wait) from a daily quota (stop).
-6. Every run has hard limits: steps, tokens, time, failed rounds.
+## Three rules to remember
+1. Map before you migrate: check every column of yours against the framework's.
+2. Measure engines with run records, on the same inputs.
+3. Read the release notes before changing code.

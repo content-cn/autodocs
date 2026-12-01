@@ -1,0 +1,9 @@
+$ uv run --isolated --no-project --with "langchain==0.3.30" python old_tutorial_agent.py
+imports OK on langchain 0.3.30
+$ uv run --isolated --no-project --with "langchain==1.5.0" python old_tutorial_agent.py
+Traceback (most recent call last):
+  File "~/Desktop/autodocs_project/steps/old_tutorial_agent.py", line 4, in <module>
+    from langchain.agents import AgentExecutor, create_tool_calling_agent
+ImportError: cannot import name 'AgentExecutor' from 'langchain.agents' (~/.cache/uv/archive-v0/VRV1LP5KLi7MVJP3/lib/python3.12/site-packages/langchain/agents/__init__.py)
+$ uv run --isolated --no-project --with "langchain==1.5.0" --with "langchain-classic==1.0.8" python old_tutorial_agent_classic.py
+imports OK on langchain 1.5.0 with langchain-classic 1.0.8

@@ -1,3 +1,0 @@
-shoplite/services/reports/stock.py::low_stock: body 'implemented' → 'file does not parse'
-added to could_not_determine: shoplite/services/reports/stock.py does not parse, so its functions could not be read
-file does not parse
