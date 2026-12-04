@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "google-genai>=3.7.0",
+    "pydantic>=2.14.4",
     "python-dotenv>=1.2.4",
     "ruff>=0.17.6",
 ]
