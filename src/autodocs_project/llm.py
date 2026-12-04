@@ -1,33 +1,16 @@
 """The model interface: every model call goes through ModelClient, so providers can be swapped."""
 
-import os
-from dataclasses import dataclass, field  # CHANGED: field
-from typing import Any, Protocol  # CHANGED: Any
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 
-from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from pydantic import BaseModel  # NEW
 
-# Read the .env file into the environment.
-load_dotenv()
-
-# The key and the model name are written once, at the top.
-API_KEY = os.environ["GEMINI_API_KEY"]
-MODEL_NAME = "gemini-3.5-flash-lite"
-
-# NEW: the rate card. Dollars per 1M tokens, from
-# https://ai.google.dev/gemini-api/docs/pricing (checked
-# 2026-11-13). Output prices include thinking tokens. Re-check
-# before every batch: prices change.
-PRICES_USD_PER_MILLION = {
-    "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
-    # until 2026-12-31
-    "gemini-3.6-flash": {"input": 0.75, "output": 3.75},
-}
+# CHANGED: the key, the model and the prices come from config.py.
+from config import API_KEY, MODEL_NAME, PRICES_USD_PER_MILLION
 
 
-# NEW: a record for token counts. @dataclass writes __init__ for
-# us.
 @dataclass
 class Usage:
     """Tokens used by one or more model calls."""
@@ -91,9 +74,13 @@ class ModelClient(Protocol):
 
     # CHANGED: the history is Messages, and the tools on offer go in.
     def reply(
-        self, system: str, history: list[Message], tools: list
+        self,
+        system: str,
+        history: list[Message],
+        tools: list,
+        output_schema: type[BaseModel] | None = None,  # NEW
     ) -> ModelReply:
-        """Send the conversation (and the tools on offer) and return the model's next turn."""
+        """Send the conversation and tools; with output_schema, the answer must fit it."""
         ...
 
     def count_tokens(self, history: list[Message]) -> int:
@@ -173,7 +160,11 @@ class GeminiClient:
 
     # CHANGED: send the tools; read back the calls.
     def reply(
-        self, system: str, history: list[Message], tools: list
+        self,
+        system: str,
+        history: list[Message],
+        tools: list,
+        output_schema: type[BaseModel] | None = None,  # NEW
     ) -> ModelReply:
         """Send the conversation and tools to Gemini and return its next turn."""
         config = types.GenerateContentConfig(
@@ -186,6 +177,10 @@ class GeminiClient:
                 disable=True
             ),
         )
+        # NEW: ask for JSON in the shape of the pydantic class.
+        if output_schema is not None:
+            config.response_mime_type = "application/json"
+            config.response_schema = output_schema
         response = self.client.models.generate_content(
             model=self.model,
             contents=self.to_contents(history),
@@ -231,23 +226,20 @@ class GeminiClient:
 
 
 if __name__ == "__main__":
-    # NEW: one question, with count_lines on offer. The tool is
-    # never run in this step.
-    from practice_tools import count_lines
-    from tools import Tool
+    # NEW: one call with an output shape and no tools.
+    from writeup import FunctionNote
 
-    client: ModelClient = GeminiClient(API_KEY, MODEL_NAME)
-    reply = client.reply(
-        "Answer questions about files by calling the tools you are given.",
-        [
-            Message(
-                role="user",
-                text="How many lines are in app/main.py and app/utils.py?",
-            )
-        ],
-        [Tool.from_function(count_lines)],
+    code = (
+        "def total(prices: list[float]) -> float:\n"
+        "    return round(sum(prices), 2)\n"
     )
-    print("text:", repr(reply.text))
-    for call in reply.tool_calls:
-        print("call:", call.name, call.args)
+    client = GeminiClient(API_KEY, MODEL_NAME)
+    reply = client.reply(
+        "Describe the function you are shown.",
+        [Message(role="user", text=f"path: shop/cart.py\n\n{code}")],
+        [],
+        FunctionNote,
+    )
+    print(reply.text)
+    print(FunctionNote.model_validate_json(reply.text).function)
     print(reply.usage)
