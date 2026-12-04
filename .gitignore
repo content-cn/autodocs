@@ -4,3 +4,4 @@ __pycache__/
 .env
 shoplite/
 .work/
+shoplite.bundle

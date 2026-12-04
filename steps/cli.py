@@ -16,10 +16,12 @@ from config import (
     API_KEY,
     MODEL_NAME,
     PRICES_USD_PER_MILLION,
+    REPOS_DIR,  # NEW
     RUNS_DIR,
     SHOPLITE_REPO,
     WORK_ROOT,
 )
+from intake import IntakeError, import_bundle  # NEW
 from llm import GeminiClient
 from repo_tools import Workspace, make_repo_tools
 from tools import FailureInjector
@@ -40,6 +42,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="cli.py", description=__doc__)
     parser.add_argument("branch", help="branch to document, e.g. feat/coupon-stacking")
     parser.add_argument("--repo", default=str(SHOPLITE_REPO), help="local clone of the target repo")
+    parser.add_argument("--bundle", help="a git bundle; replaces --repo")  # NEW
     parser.add_argument("--base", default="main", help="branch to compare against")
     parser.add_argument("--max-steps", type=int, default=12, help="hard step cap")
     parser.add_argument("--budget-tokens", type=int, default=60_000)  # NEW
@@ -178,8 +181,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     logging.getLogger("google_genai.types").setLevel(logging.ERROR)  # SDK chatter on tool turns
     try:
+        # NEW: with a bundle, make our own copy before anything else.
+        if args.bundle:
+            args.repo = str(import_bundle(args.bundle, REPOS_DIR))
+            print(f"Local copy of the bundle: {args.repo}")
         validate(args, API_KEY, MODEL_NAME)
-    except InputError as exc:
+    except (InputError, IntakeError) as exc:  # CHANGED
         print(f"Not started: {exc}", file=sys.stderr)
         return 2
     return 0 if run_and_record(args, API_KEY)["writeup"] else 1

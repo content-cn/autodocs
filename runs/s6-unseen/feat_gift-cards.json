@@ -1,0 +1,204 @@
+{
+  "branch": "feat/gift-cards",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "engine": "hand",
+  "writer_model": null,
+  "seconds": 14.0,
+  "finished_at": "2026-12-04T09:35:42+00:00",
+  "stop_reason": "done",
+  "steps": 3,
+  "tool_calls": 5,
+  "tool_errors": 0,
+  "limits": {
+    "max_steps": 12,
+    "budget_tokens": 60000,
+    "max_seconds": 300
+  },
+  "usage": {
+    "input_tokens": 19450,
+    "output_tokens": 1268,
+    "thinking_tokens": 0,
+    "cached_tokens": 0
+  },
+  "cost_usd": 0.009005,
+  "usage_by_model": {
+    "gemini-3.5-flash-lite": {
+      "input_tokens": 19450,
+      "output_tokens": 1268,
+      "thinking_tokens": 0,
+      "cached_tokens": 0
+    }
+  },
+  "markdown": "# feat(gift-cards): add gift card issuing and checkout support\n\nThis branch introduces gift cards to ShopLite. Admins can issue gift cards, and customers can optionally apply a gift card code during checkout to cover all or part of the order total. Refunds also correctly return the gift card portion back to the card's balance.\n\n## Changes\n- Added GiftCard model and database migration 0004.\n- Added POST /gift-cards for admins to issue gift cards and GET /gift-cards/<code> for users to check card balances.\n- Updated checkout service to accept an optional gift_card_code, deduct from the gift card balance first, and bypass payment gateway charging if the gift card covers the full order.\n- Updated refund_order to return the gift card portion back to the gift card's balance.\n\n## Functions\n- `shoplite/api/gift_cards.py::issue` (implemented): Issues a gift card for admins with a specified amount and optional expiration date.\n- `shoplite/api/gift_cards.py::balance` (implemented): Returns the JSON representation of the gift card for the given code.\n- `shoplite/api/orders.py::place_order` (implemented): Checks out the current user's cart using payment token, shipping pincode, and optional gift card code.\n- `shoplite/models/gift_card.py::GiftCard.to_dict` (implemented): Returns a dictionary representation of the gift card.\n- `shoplite/services/checkout.py::record_failed_payment` (implemented): Marks an order as payment failed and records the payment attempt amount excluding the gift card portion.\n- `shoplite/services/checkout.py::checkout` (implemented): Executes checkout by validating shipping and gift card, reserving stock, optionally charging the payment gateway, and recording payment success.\n- `shoplite/services/gift_cards.py::issue_gift_card` (implemented): Creates and persists a new gift card with a randomized code and initial balance.\n- `shoplite/services/gift_cards.py::get_gift_card` (implemented): Retrieves a gift card by code or raises a NotFound error.\n- `shoplite/services/gift_cards.py::usable_card` (implemented): Validates that a gift card exists, is active, has a non-zero balance, and has not expired.\n- `shoplite/services/gift_cards.py::amount_covered` (implemented): Calculates how much of the order total can be covered by the gift card's available balance.\n- `shoplite/services/refunds.py::refund_order` (implemented): Refunds a paid or shipped order by refunding the gateway payment and returning funds to the gift card.\n\n## Could not determine\n- Nothing.\n\n## Release note\nAdded gift cards: admins can issue cards via POST /gift-cards, and checkout now accepts an optional gift_card_code to partially or fully pay for orders.\n",
+  "changed": {
+    "functions": [
+      "shoplite/api/gift_cards.py::issue",
+      "shoplite/api/gift_cards.py::balance",
+      "shoplite/api/orders.py::place_order",
+      "shoplite/models/gift_card.py::GiftCard.to_dict",
+      "shoplite/models/order.py::Order.to_dict",
+      "shoplite/services/checkout.py::record_failed_payment",
+      "shoplite/services/checkout.py::checkout",
+      "shoplite/services/gift_cards.py::issue_gift_card",
+      "shoplite/services/gift_cards.py::get_gift_card",
+      "shoplite/services/gift_cards.py::usable_card",
+      "shoplite/services/gift_cards.py::amount_covered",
+      "shoplite/services/refunds.py::refund_order"
+    ],
+    "unparseable": []
+  },
+  "corrections": [],
+  "writeup": {
+    "title": "feat(gift-cards): add gift card issuing and checkout support",
+    "summary": "This branch introduces gift cards to ShopLite. Admins can issue gift cards, and customers can optionally apply a gift card code during checkout to cover all or part of the order total. Refunds also correctly return the gift card portion back to the card's balance.",
+    "changes": [
+      "Added GiftCard model and database migration 0004.",
+      "Added POST /gift-cards for admins to issue gift cards and GET /gift-cards/<code> for users to check card balances.",
+      "Updated checkout service to accept an optional gift_card_code, deduct from the gift card balance first, and bypass payment gateway charging if the gift card covers the full order.",
+      "Updated refund_order to return the gift card portion back to the gift card's balance."
+    ],
+    "functions": [
+      {
+        "path": "shoplite/api/gift_cards.py",
+        "function": "issue",
+        "body": "implemented",
+        "what_it_does": "Issues a gift card for admins with a specified amount and optional expiration date.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/api/gift_cards.py",
+        "function": "balance",
+        "body": "implemented",
+        "what_it_does": "Returns the JSON representation of the gift card for the given code.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/api/orders.py",
+        "function": "place_order",
+        "body": "implemented",
+        "what_it_does": "Checks out the current user's cart using payment token, shipping pincode, and optional gift card code.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/models/gift_card.py",
+        "function": "GiftCard.to_dict",
+        "body": "implemented",
+        "what_it_does": "Returns a dictionary representation of the gift card.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/checkout.py",
+        "function": "record_failed_payment",
+        "body": "implemented",
+        "what_it_does": "Marks an order as payment failed and records the payment attempt amount excluding the gift card portion.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/checkout.py",
+        "function": "checkout",
+        "body": "implemented",
+        "what_it_does": "Executes checkout by validating shipping and gift card, reserving stock, optionally charging the payment gateway, and recording payment success.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/gift_cards.py",
+        "function": "issue_gift_card",
+        "body": "implemented",
+        "what_it_does": "Creates and persists a new gift card with a randomized code and initial balance.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/gift_cards.py",
+        "function": "get_gift_card",
+        "body": "implemented",
+        "what_it_does": "Retrieves a gift card by code or raises a NotFound error.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/gift_cards.py",
+        "function": "usable_card",
+        "body": "implemented",
+        "what_it_does": "Validates that a gift card exists, is active, has a non-zero balance, and has not expired.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/gift_cards.py",
+        "function": "amount_covered",
+        "body": "implemented",
+        "what_it_does": "Calculates how much of the order total can be covered by the gift card's available balance.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/refunds.py",
+        "function": "refund_order",
+        "body": "implemented",
+        "what_it_does": "Refunds a paid or shipped order by refunding the gateway payment and returning funds to the gift card.",
+        "docstring_updated": false
+      }
+    ],
+    "release_note": "Added gift cards: admins can issue cards via POST /gift-cards, and checkout now accepts an optional gift_card_code to partially or fully pay for orders.",
+    "could_not_determine": []
+  },
+  "docstrings": {
+    "shoplite/api/gift_cards.py::issue": {
+      "status": "unchanged",
+      "docstring": "Issue a gift card (admins only): {\"amount\": \"500.00\"}."
+    },
+    "shoplite/api/gift_cards.py::balance": {
+      "status": "unchanged",
+      "docstring": "Show a gift card's balance."
+    },
+    "shoplite/api/orders.py::place_order": {
+      "status": "unchanged",
+      "docstring": "Check out the cart: {\"payment_token\": \"tok_success\", \"shipping_pincode\": \"560001\"}."
+    },
+    "shoplite/models/gift_card.py::GiftCard.to_dict": {
+      "status": "unchanged",
+      "docstring": "JSON view of the gift card."
+    },
+    "shoplite/models/order.py::Order.to_dict": {
+      "status": "unchanged",
+      "docstring": "JSON view of the order with its items."
+    },
+    "shoplite/services/checkout.py::record_failed_payment": {
+      "status": "unchanged",
+      "docstring": "Mark the order failed and save the payment attempt."
+    },
+    "shoplite/services/checkout.py::checkout": {
+      "status": "unchanged",
+      "docstring": "Hold stock, create the order, charge the card, then commit the stock."
+    },
+    "shoplite/services/gift_cards.py::issue_gift_card": {
+      "status": "unchanged",
+      "docstring": "Create a card worth up to \u20b910,000."
+    },
+    "shoplite/services/gift_cards.py::get_gift_card": {
+      "status": "unchanged",
+      "docstring": "Find a card by code or raise NotFound."
+    },
+    "shoplite/services/gift_cards.py::usable_card": {
+      "status": "unchanged",
+      "docstring": "Return the card if it is active, unexpired and has a balance."
+    },
+    "shoplite/services/gift_cards.py::amount_covered": {
+      "status": "unchanged",
+      "docstring": "How much of the total the card can pay."
+    },
+    "shoplite/services/refunds.py::refund_order": {
+      "status": "unchanged",
+      "docstring": "Refund the card and gift-card parts and put the items back in stock."
+    }
+  },
+  "docstring_patch": "",
+  "trace": [
+    "step 1 \u00b7 read_diff({}) \u2192 {'result': 'diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex 08226a9..7\u2026",
+    "step 1 \u00b7 1 tool call(s) \u00b7 656 in / 10 out (0 thinking)",
+    "step 2 \u00b7 open_file({'path': 'shoplite/api/gift_cards.py', 'end_line': 50, 'star\u2026) \u2192 {'result': 'shoplite/api/gift_cards.py lines 1-34 of 34\\n    1  \"\"\"Gif\u2026",
+    "step 2 \u00b7 open_file({'end_line': 50, 'start_line': 1, 'path': 'shoplite/services\u2026) \u2192 {'result': 'shoplite/services/gift_cards.py lines 1-48 of 48\\n    1  \"\u2026",
+    "step 2 \u00b7 open_file({'end_line': 100, 'start_line': 30, 'path': 'shoplite/servic\u2026) \u2192 {'result': 'shoplite/services/checkout.py lines 30-100 of 106\\n   30  \u2026",
+    "step 2 \u00b7 open_file({'start_line': 1, 'end_line': 30, 'path': 'shoplite/services\u2026) \u2192 {'result': 'shoplite/services/refunds.py lines 1-30 of 32\\n    1  \"\"\"R\u2026",
+    "step 2 \u00b7 4 tool call(s) \u00b7 7,833 in / 151 out (0 thinking)",
+    "step 3 \u00b7 final answer \u00b7 10,961 in / 1,107 out (0 thinking)"
+  ]
+}

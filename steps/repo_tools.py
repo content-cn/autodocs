@@ -82,6 +82,8 @@ class Workspace:
             else:
                 status = "updated" if now != before else "unchanged"
             result[key] = {"status": status, "docstring": now}
+            if status == "updated":  # NEW: keep the old text for the reader
+                result[key]["previous"] = before
         return result
 
     # NEW: the agent's edits, as a diff for a reviewer.
