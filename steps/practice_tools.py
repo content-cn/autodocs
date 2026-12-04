@@ -40,6 +40,21 @@ def list_directory(path: str = ".") -> list[str]:
     )
 
 
+# NEW: a third tool. Its docstring says where counting starts,
+# and the code must agree with it.
+def show_line(path: str, line_number: int) -> str:
+    """Return one line of a file under practice/. line_number starts at 1 (the first line)."""
+    full = safe_path(path)
+    if full is None or not full.is_file():
+        return ""
+    lines = full.read_text().splitlines()
+    # Python lists count from 0, the tool counts from 1; any
+    # other number gives an empty string.
+    return (
+        lines[line_number - 1] if 1 <= line_number <= len(lines) else ""
+    )
+
+
 if __name__ == "__main__":
     # The plain functions, called directly.
     print(list_directory("app"))
