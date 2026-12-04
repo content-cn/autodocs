@@ -13,8 +13,8 @@ points outside the folder the tool may read (`safe_path`).
 5. **Every call gets its result, all in one message, with its call's id.**
 Dropping one result raises no error; the model asks again
 (`steps/lost_result.py`).
-6. **Name the failure honestly.** The practice tools return `-1` or an empty
-value when a file is missing. That is acceptable for throwaway tools only.
+6. **Failures are data, not crashes.** A tool raises `ToolError` with a short
+message; `run_tool` turns every exception into `{"error": ...}`.
 
 The three repository tools (`read_diff`, `open_file`, `write_docstring`) are
 checked against this list.

@@ -10,7 +10,12 @@ from dataclasses import dataclass
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
 
-# NEW: the base every tool's arguments share. extra="forbid"
+# NEW: a failure a tool expects, such as a missing file.
+class ToolError(Exception):
+    """An expected tool failure; its message goes back to the model."""
+
+
+# The base every tool's arguments share. extra="forbid"
 # refuses fields the function doesn't take; strict=True refuses
 # to turn "1" into 1 behind our back.
 class StrictArgs(BaseModel):
@@ -83,19 +88,47 @@ def run_tool(tools: dict[str, Tool], name: str, args: dict) -> dict:
             "error": f"invalid arguments for {name}: {'; '.join(problems)}"
         }
 
-    # Only now does the function run.
-    return {"result": tool.function(**valid.model_dump())}
+    # CHANGED: no exception escapes a tool; it becomes a result.
+    try:
+        return {"result": tool.function(**valid.model_dump())}
+    except ToolError as exc:
+        return {"error": str(exc)}
+    except Exception as exc:
+        return {"error": f"{name} failed: {type(exc).__name__}: {exc}"}
 
 
-def count_lines(path: str) -> int:
-    """Return the number of lines in one file under practice/ (path like 'app/main.py')."""
-    return 7  # a fixed answer, so this step needs no files
+# NEW: fail chosen tool calls on purpose, to test the agent.
+class FailureInjector:
+    """Decide which tool calls to fail (AUTODOCS_FAIL_TOOL_CALLS)."""
+
+    def __init__(self, setting: str = ""):
+        """setting: '' (off), 'every', or call numbers such as '2,3'."""
+        self.every = setting.strip().lower() == "every"
+        self.numbers = {int(n) for n in setting.split(",") if n.strip().isdigit()}
+        self.count = 0
+
+    def should_fail(self) -> bool:
+        """Count this call and say whether to fail it."""
+        self.count += 1
+        return self.every or self.count in self.numbers
 
 
 if __name__ == "__main__":
-    tools = {"count_lines": Tool.from_function(count_lines)}
+    # CHANGED: one tool that fails as expected, one that breaks.
+    def read_note(name: str) -> str:
+        """Return one note by name."""
+        raise ToolError(f"{name} is not a file in this repository")
 
-    # One valid call, one with the wrong type, one with a misspelt name.
-    print(run_tool(tools, "count_lines", {"path": "app/main.py"}))
-    print(run_tool(tools, "count_lines", {"path": 42}))
-    print(run_tool(tools, "count_line", {"path": "app/main.py"}))
+    def divide(total: int, parts: int) -> float:
+        """Divide a total into parts."""
+        return total / parts
+
+    tools = {f.__name__: Tool.from_function(f) for f in (read_note, divide)}
+    print(run_tool(tools, "read_note", {"name": "missing.py"}))
+    print(run_tool(tools, "divide", {"total": 10, "parts": 0}))
+    print(run_tool(tools, "divide", {"total": 10, "parts": 4}))
+
+    # NEW: which of five calls does each setting fail?
+    for setting in ("", "2,3", "every"):
+        switch = FailureInjector(setting)
+        print(repr(setting), [switch.should_fail() for _ in range(5)])

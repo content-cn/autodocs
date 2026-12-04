@@ -12,10 +12,12 @@ class FunctionNote(BaseModel):
     path: str = Field(description="File path from the repo root.")
     function: str = Field(description="Function name, or Class.method.")
     # NEW: a required status for every function.
-    body: Literal["implemented", "empty", "not read"] = Field(
+    # CHANGED: a fourth status, for a file Python cannot load.
+    body: Literal["implemented", "empty", "not read", "file does not parse"] = Field(
         description=(
             "'empty' if the body is only ..., pass or a TODO; 'not read' if you did not "
-            "open it. Describe behaviour only when 'implemented'."
+            "open it; 'file does not parse' if its file has a syntax error. "
+            "Describe behaviour only when 'implemented'."
         )
     )
     what_it_does: str = Field(description="One sentence, only from code you read.")
@@ -47,19 +49,41 @@ class Writeup(BaseModel):
     )
 
 
-if __name__ == "__main__":
-    answer = {
-        "title": "feat(coupons): stack a percent-off and a flat coupon",
-        "summary": "An order can now use two coupons.",
-        "changes": ["apply_coupon accepts two coupons"],
-        "functions": [],
-        "release_note": "Added: stack two coupons on one order.",
-        "could_not_determine": [],
-    }
-    print(Writeup.model_validate(answer).title)
+# NEW: where code knows a fact for certain, it overrules the model.
+def correct_against_facts(writeup: Writeup, unparseable: list[str]) -> list[str]:
+    """Fix what code knows about files that don't parse; return each correction."""
+    corrections = []
+    for note in writeup.functions:
+        if note.path in unparseable and note.body != "file does not parse":
+            corrections.append(
+                f"{note.path}::{note.function}: body '{note.body}' -> 'file does not parse'"
+            )
+            note.body = "file does not parse"
+    for path in unparseable:
+        reason = f"{path} does not parse, so its functions could not be read"
+        if not any(path in i and "parse" in i for i in writeup.could_not_determine):
+            writeup.could_not_determine.append(reason)
+            corrections.append(f"added to could_not_determine: {reason}")
+    return corrections
 
-    del answer["release_note"]  # the same answer, one field short
-    try:
-        Writeup.model_validate(answer)
-    except ValidationError as exc:
-        print(exc.errors()[0]["loc"], exc.errors()[0]["msg"])
+
+if __name__ == "__main__":
+    # CHANGED: a model answer that guessed about a broken file.
+    note = FunctionNote(
+        path="reports/stock.py",
+        function="low_stock",
+        body="implemented",
+        what_it_does="Lists products that are low on stock.",
+        docstring_updated=False,
+    )
+    writeup = Writeup(
+        title="refactor(reports): split reports",
+        summary="Reports are split into two files.",
+        changes=["split reports"],
+        functions=[note],
+        release_note="",
+        could_not_determine=[],
+    )
+    for line in correct_against_facts(writeup, ["reports/stock.py"]):
+        print(line)
+    print(writeup.functions[0].body)

@@ -1,14 +1,56 @@
 """The model interface: every model call goes through ModelClient, so providers can be swapped."""
 
+import time  # NEW
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+import httpx2  # NEW
 from google import genai
-from google.genai import types
-from pydantic import BaseModel  # NEW
+from google.genai import errors, types  # CHANGED
+from pydantic import BaseModel
 
-# CHANGED: the key, the model and the prices come from config.py.
-from config import API_KEY, MODEL_NAME, PRICES_USD_PER_MILLION
+# CHANGED: the retry settings come from config.py too.
+from config import (
+    API_KEY,
+    MAX_OUTPUT_TOKENS,
+    MAX_RATE_LIMIT_WAIT_S,
+    MODEL_NAME,
+    PRICES_USD_PER_MILLION,
+    REQUEST_TIMEOUT_S,
+    RETRY_ATTEMPTS,
+    RETRY_STATUS_CODES,
+)
+
+
+# NEW: one error type for each kind of failure.
+class ModelError(Exception):
+    """The model call failed in a way the agent cannot fix."""
+
+
+class BadRequest(ModelError):
+    """400: our request is wrong. It would fail the same way every time."""
+
+
+class AuthError(ModelError):
+    """401/403: the key is missing, wrong or not allowed."""
+
+
+class RateLimited(ModelError):
+    """429 that resets soon: worth waiting for."""
+
+    retry_after: float = 0
+
+
+class QuotaExceeded(ModelError):
+    """429 that will not reset soon, such as a daily limit."""
+
+
+class ModelUnavailable(ModelError):
+    """5xx still failing after the retries."""
+
+
+class ModelTimeout(ModelError):
+    """No answer within the timeout, after the retries."""
 
 
 @dataclass
@@ -98,11 +140,29 @@ def cost_usd(model: str, usage: Usage) -> float:
     ) / 1e6
 
 
-# NEW: the class every other file will use instead of the SDK.
+# NEW: a 429 can mean "wait a little" or "stop for today".
+def classify_429(exc: errors.ClientError) -> ModelError:
+    """Read the details Google sends with a 429 and pick the error type."""
+    details = (exc.details or {}).get("error", {}).get("details", [])
+    delay_s, per_day = None, False
+    for item in details:
+        if item.get("@type", "").endswith("RetryInfo"):
+            delay_s = float(item.get("retryDelay", "0s").rstrip("s") or 0)
+        for violation in item.get("violations", []):
+            per_day = per_day or "PerDay" in violation.get("quotaId", "")
+    if per_day or delay_s is None or delay_s > MAX_RATE_LIMIT_WAIT_S:
+        wait = f"; resets in {delay_s / 3600:.1f} h" if delay_s else ""
+        return QuotaExceeded(f"429, quota used up{wait}: {exc.message}")
+    error = RateLimited(f"429, rate limit: retry in {delay_s:.0f} s")
+    error.retry_after = delay_s
+    return error
+
+
+# The class every other file uses instead of the SDK.
 class GeminiClient:
     """ModelClient for Google's Gemini API (google-genai, generate_content)."""
 
-    def __init__(self, api_key: str, model: str):
+    def __init__(self, api_key: str, model: str, sleep=time.sleep):
         """Create the SDK client for one model."""
         # NEW: refuse a model whose price we don't know.
         if model not in PRICES_USD_PER_MILLION:
@@ -110,7 +170,20 @@ class GeminiClient:
                 f"no price recorded for {model}; add it to PRICES_USD_PER_MILLION"
             )
         self.model = model
-        self.client = genai.Client(api_key=api_key)
+        self.sleep = sleep  # NEW
+        # CHANGED: a timeout, and retries for the codes we name.
+        retry = types.HttpRetryOptions(
+            attempts=RETRY_ATTEMPTS,
+            initial_delay=2.0,
+            max_delay=20.0,
+            http_status_codes=RETRY_STATUS_CODES,
+        )
+        self.client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(
+                timeout=REQUEST_TIMEOUT_S * 1000, retry_options=retry
+            ),
+        )
 
     # CHANGED: model turns and tool results go back too.
     def to_contents(self, history: list[Message]) -> list[types.Content]:
@@ -177,15 +250,39 @@ class GeminiClient:
                 disable=True
             ),
         )
-        # NEW: ask for JSON in the shape of the pydantic class.
+        # Ask for JSON in the shape of the pydantic class.
         if output_schema is not None:
             config.response_mime_type = "application/json"
             config.response_schema = output_schema
-        response = self.client.models.generate_content(
-            model=self.model,
-            contents=self.to_contents(history),
-            config=config,
-        )
+        config.max_output_tokens = MAX_OUTPUT_TOKENS  # NEW
+        contents = self.to_contents(history)
+        # NEW: wait out a short rate limit, at most twice.
+        for _ in range(2):
+            try:
+                return self.call(contents, config)
+            except RateLimited as exc:
+                self.sleep(exc.retry_after)
+        return self.call(contents, config)
+
+    # NEW: one call, with the SDK's errors turned into ours.
+    def call(self, contents: list, config) -> ModelReply:
+        """Send one request and read the answer."""
+        try:
+            response = self.client.models.generate_content(
+                model=self.model, contents=contents, config=config
+            )
+        except errors.ClientError as exc:  # 4xx
+            if exc.code == 429:
+                raise classify_429(exc) from exc
+            if exc.code in (401, 403):
+                raise AuthError(f"key refused ({exc.code}): {exc.message}") from exc
+            raise BadRequest(f"request rejected ({exc.code}): {exc.message}") from exc
+        except errors.ServerError as exc:  # 5xx, already retried
+            raise ModelUnavailable(f"server error ({exc.code}): {exc.message}") from exc
+        except httpx2.TimeoutException as exc:
+            raise ModelTimeout(f"no answer within {REQUEST_TIMEOUT_S} s") from exc
+        if not response.candidates or response.candidates[0].content is None:
+            raise ModelError("the model returned no answer")
 
         # A model turn is a list of parts: text, or function calls.
         content = response.candidates[0].content
@@ -226,20 +323,19 @@ class GeminiClient:
 
 
 if __name__ == "__main__":
-    # NEW: one call with an output shape and no tools.
-    from writeup import FunctionNote
+    # CHANGED: two 429 errors, built here in Google's own shape.
+    def made_up_429(quota_id: str, delay: str) -> errors.ClientError:
+        """Build a 429 like the one Gemini sends."""
+        details = [
+            {"@type": "google.rpc.QuotaFailure", "violations": [{"quotaId": quota_id}]},
+            {"@type": "google.rpc.RetryInfo", "retryDelay": delay},
+        ]
+        body = {"error": {"code": 429, "message": "quota", "details": details}}
+        return errors.ClientError(429, body)
 
-    code = (
-        "def total(prices: list[float]) -> float:\n"
-        "    return round(sum(prices), 2)\n"
-    )
-    client = GeminiClient(API_KEY, MODEL_NAME)
-    reply = client.reply(
-        "Describe the function you are shown.",
-        [Message(role="user", text=f"path: shop/cart.py\n\n{code}")],
-        [],
-        FunctionNote,
-    )
-    print(reply.text)
-    print(FunctionNote.model_validate_json(reply.text).function)
-    print(reply.usage)
+    for quota_id, delay in [
+        ("GenerateRequestsPerMinute", "12s"),
+        ("GenerateRequestsPerDay", "55800s"),
+    ]:
+        error = classify_429(made_up_429(quota_id, delay))
+        print(f"{type(error).__name__}: {error}")
