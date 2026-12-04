@@ -6,6 +6,7 @@ import logging
 import os  # NEW
 import subprocess  # NEW
 import sys
+import time  # NEW
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -42,6 +43,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--max-steps", type=int, default=12, help="hard step cap")
     parser.add_argument("--budget-tokens", type=int, default=60_000)  # NEW
     parser.add_argument("--max-seconds", type=float, default=300)  # NEW
+    # NEW: choose who runs the loop. Ours stays the default.
+    parser.add_argument("--engine", choices=["hand", "langchain"], default="hand")
     parser.add_argument("--out", default=str(RUNS_DIR), help="folder for run records")
     return parser.parse_args(argv)
 
@@ -104,14 +107,23 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     safe_name = args.branch.replace("/", "_")
     workspace = Workspace(args.repo, args.branch, args.base, WORK_ROOT / safe_name)
-    client = GeminiClient(API_KEY, MODEL_NAME)
     goal = GOAL.format(branch=args.branch, base=args.base)
     # CHANGED: the limits and the failure switch go into the loop.
     limits = Limits(args.max_steps, args.budget_tokens, args.max_seconds)
     failures = FailureInjector(os.environ.get("AUTODOCS_FAIL_TOOL_CALLS", ""))
-    print(f"AutoDocs · {args.branch} vs {args.base} · {MODEL_NAME} · "
+    print(f"AutoDocs ({args.engine}) · {args.branch} vs {args.base} · {MODEL_NAME} · "
           f"cap {limits.max_steps} steps, {limits.budget_tokens:,} tokens")
-    run = run_agent(client, goal, make_repo_tools(workspace), Writeup, limits, failures)
+    started = time.monotonic()
+    tools = make_repo_tools(workspace)
+    # NEW: the same goal, tools and contract go to either engine.
+    if args.engine == "langchain":
+        # Imported only when chosen, because it is slow to load.
+        from langchain_agent import run_langchain_agent
+
+        run = run_langchain_agent(goal, tools, Writeup, limits)
+    else:
+        client = GeminiClient(API_KEY, MODEL_NAME)
+        run = run_agent(client, goal, tools, Writeup, limits, failures)
 
     # NEW: correct the write-up from facts before anything is saved.
     changed = workspace.changed_functions()
@@ -123,6 +135,8 @@ def main(argv: list[str] | None = None) -> int:
 
     record = {
         "branch": args.branch, "base": args.base, "model": MODEL_NAME,
+        "engine": args.engine,  # NEW
+        "seconds": round(time.monotonic() - started, 1),  # NEW
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "stop_reason": run.stop_reason, "steps": run.steps, "tool_calls": run.tool_calls,
         "tool_errors": run.tool_errors,

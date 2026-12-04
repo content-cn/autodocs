@@ -21,3 +21,14 @@
 | s4-fail-every | feat/coupon-stacking | done | 3 | 2 (2) | 0.00098 | 0/4 | 0 |
 | s4-low-budget | feat/review-moderation | done | 2 | 1 (0) | 0.00365 | 7/7 | 0 |
 | s4-tiny-budget | fix/stock-race | token budget of 2,000 spent | 2 | 2 (0) | 0.00128 | 0/4 | 0 |
+
+## S5: hand loop and LangChain
+
+| Folder | Branch | Stop | Steps | Calls (errors) | USD | Covered | Fixed |
+|---|---|---|---|---|---|---|---|
+| s5-hand | feat/coupon-stacking | done | 2 | 1 (0) | 0.00253 | 4/4 | 0 |
+| s5-hand | feat/review-moderation | done | 2 | 1 (0) | 0.00372 | 7/7 | 0 |
+| s5-hand | fix/stock-race | done | 2 | 1 (0) | 0.00252 | 4/4 | 0 |
+| s5-langchain | feat/coupon-stacking | done | 3 | 3 (0) | 0.00440 | 4/4 | 0 |
+| s5-langchain | feat/review-moderation | done | 2 | 1 (0) | 0.00359 | 7/7 | 0 |
+| s5-langchain | fix/stock-race | done | 2 | 1 (0) | 0.00238 | 4/4 | 0 |

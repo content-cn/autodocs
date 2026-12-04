@@ -15,3 +15,6 @@ Rules learned so far:
 3. **A tool call is not an answer.** Every call gets its result.
 4. **A shape is not the truth.** Check the content against the code.
 5. **Advice is not a limit.** The budget line asks; only the check stops.
+6. **An engine brings its own limits.** The LangChain engine applies only the
+   step cap. Token budget, time limit, give-up and the failure switch belong to
+   the hand loop.
