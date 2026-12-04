@@ -3,12 +3,13 @@
 import argparse
 import json
 import logging
+import os  # NEW
 import subprocess  # NEW
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from agent import run_agent
+from agent import Limits, run_agent  # CHANGED
 # CHANGED: validate also needs the price list.
 from config import (
     API_KEY,
@@ -20,6 +21,7 @@ from config import (
 )
 from llm import GeminiClient
 from repo_tools import Workspace, make_repo_tools
+from tools import FailureInjector  # NEW
 from writeup import Writeup, correct_against_facts  # CHANGED
 
 GOAL = ("Document the branch '{branch}' (compared with '{base}'): write the pull request "
@@ -38,6 +40,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--repo", default=str(SHOPLITE_REPO), help="local clone of the target repo")
     parser.add_argument("--base", default="main", help="branch to compare against")
     parser.add_argument("--max-steps", type=int, default=12, help="hard step cap")
+    parser.add_argument("--budget-tokens", type=int, default=60_000)  # NEW
+    parser.add_argument("--max-seconds", type=float, default=300)  # NEW
     parser.add_argument("--out", default=str(RUNS_DIR), help="folder for run records")
     return parser.parse_args(argv)
 
@@ -49,8 +53,9 @@ def validate(args: argparse.Namespace, api_key: str, model: str) -> None:
         raise InputError("GEMINI_API_KEY is not set (put it in .env)")
     if model not in PRICES_USD_PER_MILLION:
         raise InputError(f"no price recorded for {model}")
-    if args.max_steps < 1:
-        raise InputError("--max-steps must be at least 1")
+    # CHANGED: all three limits.
+    if args.max_steps < 1 or args.budget_tokens < 1_000 or args.max_seconds < 10:
+        raise InputError("limits too small: steps >= 1, tokens >= 1,000, seconds >= 10")
     repo = Path(args.repo)
     if not (repo / ".git").exists():
         raise InputError(f"{repo} is not a git repository")
@@ -101,8 +106,12 @@ def main(argv: list[str] | None = None) -> int:
     workspace = Workspace(args.repo, args.branch, args.base, WORK_ROOT / safe_name)
     client = GeminiClient(API_KEY, MODEL_NAME)
     goal = GOAL.format(branch=args.branch, base=args.base)
-    print(f"AutoDocs · {args.branch} vs {args.base} · {MODEL_NAME} · cap {args.max_steps} steps")
-    run = run_agent(client, goal, make_repo_tools(workspace), Writeup, args.max_steps)
+    # CHANGED: the limits and the failure switch go into the loop.
+    limits = Limits(args.max_steps, args.budget_tokens, args.max_seconds)
+    failures = FailureInjector(os.environ.get("AUTODOCS_FAIL_TOOL_CALLS", ""))
+    print(f"AutoDocs · {args.branch} vs {args.base} · {MODEL_NAME} · "
+          f"cap {limits.max_steps} steps, {limits.budget_tokens:,} tokens")
+    run = run_agent(client, goal, make_repo_tools(workspace), Writeup, limits, failures)
 
     # NEW: correct the write-up from facts before anything is saved.
     changed = workspace.changed_functions()
@@ -116,7 +125,8 @@ def main(argv: list[str] | None = None) -> int:
         "branch": args.branch, "base": args.base, "model": MODEL_NAME,
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "stop_reason": run.stop_reason, "steps": run.steps, "tool_calls": run.tool_calls,
-        "tool_errors": run.tool_errors,  # NEW
+        "tool_errors": run.tool_errors,
+        "limits": vars(limits),  # NEW
         "usage": vars(run.usage), "cost_usd": round(run.cost_usd, 6),
         "changed": changed,  # CHANGED
         "corrections": corrections,  # NEW

@@ -97,6 +97,22 @@ def run_tool(tools: dict[str, Tool], name: str, args: dict) -> dict:
         return {"error": f"{name} failed: {type(exc).__name__}: {exc}"}
 
 
+# NEW: fail chosen tool calls on purpose, to test the agent.
+class FailureInjector:
+    """Decide which tool calls to fail (AUTODOCS_FAIL_TOOL_CALLS)."""
+
+    def __init__(self, setting: str = ""):
+        """setting: '' (off), 'every', or call numbers such as '2,3'."""
+        self.every = setting.strip().lower() == "every"
+        self.numbers = {int(n) for n in setting.split(",") if n.strip().isdigit()}
+        self.count = 0
+
+    def should_fail(self) -> bool:
+        """Count this call and say whether to fail it."""
+        self.count += 1
+        return self.every or self.count in self.numbers
+
+
 if __name__ == "__main__":
     # CHANGED: one tool that fails as expected, one that breaks.
     def read_note(name: str) -> str:
@@ -111,3 +127,8 @@ if __name__ == "__main__":
     print(run_tool(tools, "read_note", {"name": "missing.py"}))
     print(run_tool(tools, "divide", {"total": 10, "parts": 0}))
     print(run_tool(tools, "divide", {"total": 10, "parts": 4}))
+
+    # NEW: which of five calls does each setting fail?
+    for setting in ("", "2,3", "every"):
+        switch = FailureInjector(setting)
+        print(repr(setting), [switch.should_fail() for _ in range(5)])
