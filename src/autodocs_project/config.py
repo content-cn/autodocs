@@ -25,21 +25,26 @@ MAX_OUTPUT_TOKENS = 4096  # hard cap on one answer
 # https://ai.google.dev/gemini-api/docs/pricing (checked
 # 2026-11-13). Output prices include thinking tokens.
 PRICES_USD_PER_MILLION = {
-    "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
+    # CHANGED: "cached" is input the provider can reuse.
+    "gemini-3.5-flash-lite": {"input": 0.30, "cached": 0.03, "output": 2.50},
     # until 2026-12-31
-    "gemini-3.6-flash": {"input": 0.75, "output": 3.75},
+    "gemini-3.6-flash": {"input": 0.75, "cached": 0.075, "output": 3.75},
 }
 
-# The project folder: the first folder above this file that holds
-# shoplite/. So it works from steps/ and from src/ alike.
+# CHANGED: the project folder is the one that holds pyproject.toml.
+# The deployed app has no shoplite/ folder, so we no longer look for it.
 PROJECT_ROOT = next(
     folder
     for folder in Path(__file__).resolve().parents
-    if (folder / "shoplite").is_dir()
+    if (folder / "pyproject.toml").is_file()
 )
 
 # The repository to document, where each run's copy is made
 # (never the original), and where run records are saved.
 SHOPLITE_REPO = PROJECT_ROOT / "shoplite"
-WORK_ROOT = PROJECT_ROOT / ".work"
+# CHANGED: the deployed app can move the work folder.
+WORK_ROOT = Path(os.environ.get("AUTODOCS_WORK_DIR", PROJECT_ROOT / ".work"))
 RUNS_DIR = PROJECT_ROOT / "runs"
+# NEW: where uploads land, and where local copies are made.
+UPLOADS_DIR = WORK_ROOT / "uploads"
+REPOS_DIR = WORK_ROOT / "repos"

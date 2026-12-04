@@ -1,0 +1,6 @@
+[server]
+maxUploadSize = 30  # MB. Cloud Run accepts requests up to 32 MB.
+headless = true
+
+[browser]
+gatherUsageStats = false

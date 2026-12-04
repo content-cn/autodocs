@@ -37,7 +37,11 @@ def to_langchain_tool(tool: Tool, tools_by_name: dict[str, Tool]) -> StructuredT
 def usage_of(message: AIMessage) -> Usage:
     """Read the token counts of one model message."""
     meta = message.usage_metadata or {}
-    return Usage(meta.get("input_tokens", 0), meta.get("output_tokens", 0))
+    # CHANGED: keep thinking and cached tokens apart, as our loop does.
+    thinking = (meta.get("output_token_details") or {}).get("reasoning", 0)
+    cached = (meta.get("input_token_details") or {}).get("cache_read", 0)
+    return Usage(meta.get("input_tokens", 0), meta.get("output_tokens", 0) - thinking,
+                 thinking, cached)
 
 
 # The whole agent, built by the framework.
@@ -93,4 +97,4 @@ def run_langchain_agent(goal: str, tools: list[Tool], output_schema: type[BaseMo
     reason = "done" if writeup else f"no answer within {limits.max_steps} model calls"
     note(f"finished in {time.monotonic() - started:.1f} s · {reason}")  # CHANGED
     return RunResult(writeup, reason, step, usage, cost_usd(MODEL_NAME, usage),
-                     calls, errors, trace)
+                     calls, errors, trace, {MODEL_NAME: usage})  # CHANGED
