@@ -1,17 +1,18 @@
 """The same agent on LangChain: the framework runs the loop that agent.py writes."""
 
-import time  # NEW
+import time
+from collections.abc import Callable  # NEW
 
-from langchain.agents import create_agent  # NEW
-from langchain.agents.middleware import ModelCallLimitMiddleware  # NEW
-from langchain.chat_models import init_chat_model  # NEW
-from langchain_core.messages import AIMessage, ToolMessage  # NEW
+from langchain.agents import create_agent
+from langchain.agents.middleware import ModelCallLimitMiddleware
+from langchain.chat_models import init_chat_model
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import StructuredTool
-from pydantic import BaseModel  # NEW
+from pydantic import BaseModel
 
-from agent import SYSTEM_PROMPT, Limits, RunResult  # NEW
-from config import API_KEY, MAX_OUTPUT_TOKENS, MODEL_NAME, REQUEST_TIMEOUT_S  # NEW
-from llm import Usage, cost_usd  # NEW
+from agent import SYSTEM_PROMPT, Limits, RunResult, short  # CHANGED
+from config import API_KEY, MAX_OUTPUT_TOKENS, MODEL_NAME, REQUEST_TIMEOUT_S
+from llm import Usage, cost_usd
 from tools import Tool, run_tool
 
 
@@ -32,17 +33,18 @@ def to_langchain_tool(tool: Tool, tools_by_name: dict[str, Tool]) -> StructuredT
     )
 
 
-# NEW: LangChain's token counts, as our own Usage.
+# LangChain's token counts, as our own Usage.
 def usage_of(message: AIMessage) -> Usage:
     """Read the token counts of one model message."""
     meta = message.usage_metadata or {}
     return Usage(meta.get("input_tokens", 0), meta.get("output_tokens", 0))
 
 
-# NEW: the whole agent, built by the framework.
+# The whole agent, built by the framework.
 def run_langchain_agent(goal: str, tools: list[Tool], output_schema: type[BaseModel],
-                        limits: Limits | None = None) -> RunResult:
-    """Run the agent on create_agent and return the same RunResult as run_agent."""
+                        limits: Limits | None = None,
+                        log: Callable[[str], None] = print) -> RunResult:  # CHANGED
+    """Run the agent on create_agent, adding each step to the trace."""
     limits = limits or Limits()
     tools_by_name = {tool.name: tool for tool in tools}
     chat_model = init_chat_model(
@@ -62,36 +64,33 @@ def run_langchain_agent(goal: str, tools: list[Tool], output_schema: type[BaseMo
     )
     usage, trace, calls, errors, step = Usage(), [], 0, 0, 0
     started = time.monotonic()
-    # One call runs the whole agent and returns where it ended up.
-    state = agent.invoke({"messages": [{"role": "user", "content": goal}]})
-    for message in state["messages"]:
-        if isinstance(message, AIMessage):
-            step += 1
-            usage.add(usage_of(message))
-        elif isinstance(message, ToolMessage):
-            calls += 1
-            errors += str(message.content).startswith('{"error"')
+    state: dict = {}
+
+    # NEW: record a trace line and show it at once.
+    def note(line: str) -> None:
+        """Add one line to the trace."""
+        trace.append(line)
+        log(line)
+
+    # CHANGED: stream the run, one update for each node that finishes.
+    request = {"messages": [{"role": "user", "content": goal}]}
+    for update in agent.stream(request, stream_mode="updates"):
+        for node, changed in update.items():
+            if not changed:
+                continue
+            state.update(changed)
+            for message in changed.get("messages", []):
+                if isinstance(message, AIMessage):
+                    step += 1
+                    usage.add(usage_of(message))
+                    asked = ", ".join(c["name"] for c in message.tool_calls) or "answer"
+                    note(f"step {step} · {node} · {asked}")
+                elif isinstance(message, ToolMessage):
+                    calls += 1
+                    errors += str(message.content).startswith('{"error"')
+                    note(f"step {step} · {message.name} → {short(message.content, 60)}")
     writeup = state.get("structured_response")
     reason = "done" if writeup else f"no answer within {limits.max_steps} model calls"
-    trace.append(f"finished in {time.monotonic() - started:.1f} s · {reason}")
+    note(f"finished in {time.monotonic() - started:.1f} s · {reason}")  # CHANGED
     return RunResult(writeup, reason, step, usage, cost_usd(MODEL_NAME, usage),
                      calls, errors, trace)
-
-
-if __name__ == "__main__":
-    # CHANGED: run the new engine on one branch.
-    from config import SHOPLITE_REPO, WORK_ROOT
-    from repo_tools import Workspace, make_repo_tools
-    from writeup import Writeup
-
-    workspace = Workspace(
-        str(SHOPLITE_REPO), "feat/coupon-stacking", "main", WORK_ROOT / "demo"
-    )
-    run = run_langchain_agent(
-        "Document the branch 'feat/coupon-stacking' (compared with 'main').",
-        make_repo_tools(workspace),
-        Writeup,
-    )
-    print(run.trace[-1])
-    print(run.writeup.title if run.writeup else "no write-up")
-    print(f"{run.steps} steps · {run.tool_calls} tool calls · ${run.cost_usd:.5f}")
