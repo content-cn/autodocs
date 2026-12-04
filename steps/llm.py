@@ -1,8 +1,8 @@
-"""Section 1.8.3: the description must also cite a Jira ticket."""
+"""The model interface: every model call goes through ModelClient, so providers can be swapped."""
 
 import os
-from dataclasses import dataclass
-from typing import Protocol  # NEW
+from dataclasses import dataclass, field  # CHANGED: field
+from typing import Any, Protocol  # CHANGED: Any
 
 from dotenv import load_dotenv
 from google import genai
@@ -42,13 +42,42 @@ class Usage:
         self.output_tokens += other.output_tokens
 
 
-# NEW: what a call returns: the text, plus its usage.
+# NEW: one call the model asks for. id ties a result to its call.
+@dataclass
+class ToolCall:
+    """One tool the model asked us to run."""
+
+    id: str | None
+    name: str
+    args: dict[str, Any]
+
+
+# NEW: one entry in the conversation. Before this, a message was a
+# dictionary with a role and some text.
+@dataclass
+class Message:
+    """One entry in the conversation: the agent's whole memory is a list of these."""
+
+    role: str  # "user", "model" or "tool"
+    text: str = ""
+    # field(default_factory=list) gives every new Message its
+    # own empty list, instead of one list shared by all of them.
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    # [{"id", "name", "result"}]
+    tool_results: list[dict] = field(default_factory=list)
+    # The provider's own copy of a model turn, sent back unchanged.
+    raw: Any = None
+
+
+# CHANGED: a reply now carries tool calls and its own message.
 @dataclass
 class ModelReply:
-    """The model's text and what the call cost in tokens."""
+    """What came back from one model call."""
 
     text: str
+    tool_calls: list[ToolCall]
     usage: Usage
+    message: Message
 
 
 # NEW: the door. A Protocol describes a shape: any class with a
@@ -60,14 +89,15 @@ class ModelClient(Protocol):
 
     model: str
 
+    # CHANGED: the history is Messages, and the tools on offer go in.
     def reply(
-        self, system: str, messages: list[dict]
+        self, system: str, history: list[Message], tools: list
     ) -> ModelReply:
-        """Send the conversation and return the model's next turn."""
+        """Send the conversation (and the tools on offer) and return the model's next turn."""
         ...
 
-    def count_tokens(self, messages: list[dict]) -> int:
-        """Ask the provider how many input tokens the messages are."""
+    def count_tokens(self, history: list[Message]) -> int:
+        """Ask the provider how many input tokens the conversation is."""
         ...
 
 
@@ -95,76 +125,129 @@ class GeminiClient:
         self.model = model
         self.client = genai.Client(api_key=api_key)
 
-    def to_contents(
-        self, messages: list[dict]
-    ) -> list[types.Content]:
-        """Turn {'role': 'user'|'model', 'text': ...} messages into Gemini Content objects."""
-        # Our code uses plain dicts; only this method
-        # knows Gemini's types. (Section 1.4 built the
-        # Content objects by hand.)
-        return [
-            types.Content(
-                role=m["role"], parts=[types.Part(text=m["text"])]
-            )
-            for m in messages
-        ]
+    # CHANGED: model turns and tool results go back too.
+    def to_contents(self, history: list[Message]) -> list[types.Content]:
+        """Convert our messages into Gemini Content objects."""
+        contents = []
+        for message in history:
+            if message.role == "model":
+                # The raw turn keeps Gemini's thought signatures,
+                # which it requires back.
+                contents.append(message.raw)
+            elif message.role == "tool":
+                # Every result for one model turn goes back
+                # together, in one message. The id ties each
+                # result to the call that asked for it.
+                parts = [
+                    types.Part(
+                        function_response=types.FunctionResponse(
+                            id=r["id"], name=r["name"], response=r["result"]
+                        )
+                    )
+                    for r in message.tool_results
+                ]
+                contents.append(types.Content(role="user", parts=parts))
+            else:
+                contents.append(
+                    types.Content(
+                        role="user", parts=[types.Part(text=message.text)]
+                    )
+                )
+        return contents
 
+    # NEW: describe our tools in Gemini's format: a name, a
+    # description and a JSON schema for each.
+    def to_tools(self, tools: list) -> list[types.Tool]:
+        """Describe our tools to Gemini: name, description and JSON schema."""
+        if not tools:
+            return []
+        declarations = [
+            types.FunctionDeclaration(
+                name=tool.name,
+                description=tool.description,
+                parameters_json_schema=tool.args_model.model_json_schema(),
+            )
+            for tool in tools
+        ]
+        return [types.Tool(function_declarations=declarations)]
+
+    # CHANGED: send the tools; read back the calls.
     def reply(
-        self, system: str, messages: list[dict]
+        self, system: str, history: list[Message], tools: list
     ) -> ModelReply:
-        """Send the conversation to Gemini and return its next turn."""
-        # Send the request.
-        # MOVED here from section 1.4: the same call, now in
-        # a method.
+        """Send the conversation and tools to Gemini and return its next turn."""
+        config = types.GenerateContentConfig(
+            system_instruction=system,
+            tools=self.to_tools(tools),
+            # The SDK can run Python functions for us. We switch
+            # that off: the loop that runs tools is exactly what
+            # we are writing.
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                disable=True
+            ),
+        )
         response = self.client.models.generate_content(
             model=self.model,
-            contents=self.to_contents(messages),
-            config=types.GenerateContentConfig(
-                system_instruction=system
-            ),
+            contents=self.to_contents(history),
+            config=config,
+        )
+
+        # A model turn is a list of parts: text, or function calls.
+        content = response.candidates[0].content
+        calls = [
+            ToolCall(
+                id=part.function_call.id,
+                name=part.function_call.name,
+                args=dict(part.function_call.args or {}),
+            )
+            for part in content.parts or []
+            if part.function_call
+        ]
+        text = "".join(
+            part.text
+            for part in content.parts or []
+            if part.text and not part.thought
         )
 
         # Read the token counts.
         meta = response.usage_metadata
-
-        # From section 1.2: thinking tokens are billed as output.
-        output = (meta.candidates_token_count or 0) + (
-            meta.thoughts_token_count or 0
+        usage = Usage(
+            meta.prompt_token_count or 0,
+            (meta.candidates_token_count or 0)
+            + (meta.thoughts_token_count or 0),
         )
-
-        # Hand back the text and its usage.
-        return ModelReply(
-            response.text or "",
-            Usage(meta.prompt_token_count or 0, output),
+        message = Message(
+            role="model", text=text, tool_calls=calls, raw=content
         )
+        return ModelReply(text, calls, usage, message)
 
-    # NEW: ask the provider to count tokens before sending. It
+    # Ask the provider to count tokens before sending. It
     # counts only the messages, not the system instruction.
-    def count_tokens(self, messages: list[dict]) -> int:
+    def count_tokens(self, history: list[Message]) -> int:
         """Ask Gemini how many input tokens the messages are (the system prompt isn't counted)."""
         return self.client.models.count_tokens(
-            model=self.model, contents=self.to_contents(messages)
+            model=self.model, contents=self.to_contents(history)
         ).total_tokens
 
 
 if __name__ == "__main__":
+    # NEW: one question, with count_lines on offer. The tool is
+    # never run in this step.
+    from practice_tools import count_lines
+    from tools import Tool
+
     client: ModelClient = GeminiClient(API_KEY, MODEL_NAME)
-
-    # NEW: the branch's diff, saved in section 1.8.1.
-    diff = open("coupon-stacking.diff").read()
-    # NEW: the instruction first, then the whole diff.
-    prompt = (
-        "Write a one-paragraph pull request description for branch "
-        # CHANGED: the description must cite a ticket now.
-        "feat/coupon-stacking. It must cite the branch's Jira ticket."
-        f"\n\n{diff}"
-    )
-
-    # NEW: one call: the diff goes in as the user's message.
     reply = client.reply(
-        "You are an expert Pull Request (PR) writer.",
-        [{"role": "user", "text": prompt}],
+        "Answer questions about files by calling the tools you are given.",
+        [
+            Message(
+                role="user",
+                text="How many lines are in app/main.py and app/utils.py?",
+            )
+        ],
+        [Tool.from_function(count_lines)],
     )
-    print(reply.text)
-    print("\nToken usage:", reply.usage)
-    print(f"Cost: ${cost_usd(client.model, reply.usage):.6f}")
+    print("text:", repr(reply.text))
+    for call in reply.tool_calls:
+        print("call:", call.name, call.args)
+    print(reply.usage)
