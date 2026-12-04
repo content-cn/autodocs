@@ -21,11 +21,13 @@ def rows(record: dict) -> list[tuple[str, str]]:
     usage = record["usage"]
     return [
         ("engine", record["engine"]),
+        ("writer", record.get("writer_model") or "-"),  # NEW
         ("stop", record["stop_reason"]),
         ("steps", str(record["steps"])),
         ("tool calls", str(record["tool_calls"])),
         ("input tokens", f"{usage['input_tokens']:,}"),
         ("output tokens", f"{usage['output_tokens']:,}"),
+        ("thinking", f"{usage.get('thinking_tokens', 0):,}"),  # NEW
         ("cost (USD)", f"{record['cost_usd']:.5f}"),
         ("seconds", str(record["seconds"])),
         ("covered", covered(record)),
@@ -35,6 +37,6 @@ def rows(record: dict) -> list[tuple[str, str]]:
 if __name__ == "__main__":
     a, b = (json.loads(Path(name).read_text()) for name in sys.argv[1:3])
     for (label, left), (_, right) in zip(rows(a), rows(b)):
-        print(f"{label:14} {left:>12} {right:>12}")
+        print(f"{label:14} {left:>18} {right:>18}")
     print("first tools: ", tools_called(a))
     print("second tools:", tools_called(b))

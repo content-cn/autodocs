@@ -25,9 +25,10 @@ MAX_OUTPUT_TOKENS = 4096  # hard cap on one answer
 # https://ai.google.dev/gemini-api/docs/pricing (checked
 # 2026-11-13). Output prices include thinking tokens.
 PRICES_USD_PER_MILLION = {
-    "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
+    # CHANGED: "cached" is input the provider can reuse.
+    "gemini-3.5-flash-lite": {"input": 0.30, "cached": 0.03, "output": 2.50},
     # until 2026-12-31
-    "gemini-3.6-flash": {"input": 0.75, "output": 3.75},
+    "gemini-3.6-flash": {"input": 0.75, "cached": 0.075, "output": 3.75},
 }
 
 # The project folder: the first folder above this file that holds

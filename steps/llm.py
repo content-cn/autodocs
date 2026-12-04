@@ -57,14 +57,18 @@ class ModelTimeout(ModelError):
 class Usage:
     """Tokens used by one or more model calls."""
 
-    input_tokens: int = 0
-    output_tokens: int = 0
+    input_tokens: int = 0  # includes cached_tokens
+    output_tokens: int = 0  # CHANGED: the answer text only
+    thinking_tokens: int = 0  # NEW
+    cached_tokens: int = 0  # NEW
 
     # NEW: add the usage of another call to this total.
     def add(self, other: "Usage") -> None:
         """Add another call's tokens to this total."""
         self.input_tokens += other.input_tokens
         self.output_tokens += other.output_tokens
+        self.thinking_tokens += other.thinking_tokens  # NEW
+        self.cached_tokens += other.cached_tokens  # NEW
 
 
 # NEW: one call the model asks for. id ties a result to its call.
@@ -103,6 +107,7 @@ class ModelReply:
     tool_calls: list[ToolCall]
     usage: Usage
     message: Message
+    cut_off: bool = False  # NEW: the answer hit the output cap
 
 
 # NEW: the door. A Protocol describes a shape: any class with a
@@ -134,9 +139,13 @@ class ModelClient(Protocol):
 def cost_usd(model: str, usage: Usage) -> float:
     """Cost of the usage at the published rates."""
     price = PRICES_USD_PER_MILLION[model]
+    # CHANGED: each kind of token has its own price.
+    fresh = usage.input_tokens - usage.cached_tokens
+    output = usage.output_tokens + usage.thinking_tokens
     return (
-        usage.input_tokens * price["input"]
-        + usage.output_tokens * price["output"]
+        fresh * price["input"]
+        + usage.cached_tokens * price["cached"]
+        + output * price["output"]
     ) / 1e6
 
 
@@ -303,15 +312,20 @@ class GeminiClient:
 
         # Read the token counts.
         meta = response.usage_metadata
+        # CHANGED: keep the four kinds apart.
         usage = Usage(
-            meta.prompt_token_count or 0,
-            (meta.candidates_token_count or 0)
-            + (meta.thoughts_token_count or 0),
+            input_tokens=meta.prompt_token_count or 0,
+            output_tokens=meta.candidates_token_count or 0,
+            thinking_tokens=meta.thoughts_token_count or 0,
+            cached_tokens=meta.cached_content_token_count or 0,
         )
         message = Message(
             role="model", text=text, tool_calls=calls, raw=content
         )
-        return ModelReply(text, calls, usage, message)
+        # NEW: was the answer stopped by the output cap?
+        finish = response.candidates[0].finish_reason
+        cut_off = finish == types.FinishReason.MAX_TOKENS
+        return ModelReply(text, calls, usage, message, cut_off)
 
     # Ask the provider to count tokens before sending. It
     # counts only the messages, not the system instruction.
@@ -323,19 +337,12 @@ class GeminiClient:
 
 
 if __name__ == "__main__":
-    # CHANGED: two 429 errors, built here in Google's own shape.
-    def made_up_429(quota_id: str, delay: str) -> errors.ClientError:
-        """Build a 429 like the one Gemini sends."""
-        details = [
-            {"@type": "google.rpc.QuotaFailure", "violations": [{"quotaId": quota_id}]},
-            {"@type": "google.rpc.RetryInfo", "retryDelay": delay},
-        ]
-        body = {"error": {"code": 429, "message": "quota", "details": details}}
-        return errors.ClientError(429, body)
-
-    for quota_id, delay in [
-        ("GenerateRequestsPerMinute", "12s"),
-        ("GenerateRequestsPerDay", "55800s"),
-    ]:
-        error = classify_429(made_up_429(quota_id, delay))
-        print(f"{type(error).__name__}: {error}")
+    # CHANGED: price one large answer three ways.
+    model = "gemini-3.6-flash"
+    cases = {
+        "as recorded": Usage(4830, 152, thinking_tokens=3928),
+        "if 4,000 were cached": Usage(4830, 152, 3928, cached_tokens=4000),
+        "without thinking": Usage(4830, 152),
+    }
+    for label, usage in cases.items():
+        print(f"{label:22} ${cost_usd(model, usage):.5f}")
