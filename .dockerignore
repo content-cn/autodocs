@@ -1,0 +1,12 @@
+.git
+.venv
+.env
+.work
+.ruff_cache
+__pycache__
+shoplite
+shoplite.bundle
+runs
+steps
+reports
+docs
