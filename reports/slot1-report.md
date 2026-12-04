@@ -32,3 +32,17 @@
 | s5-langchain | feat/coupon-stacking | done | 3 | 3 (0) | 0.00440 | 4/4 | 0 |
 | s5-langchain | feat/review-moderation | done | 2 | 1 (0) | 0.00359 | 7/7 | 0 |
 | s5-langchain | fix/stock-race | done | 2 | 1 (0) | 0.00238 | 4/4 | 0 |
+
+## S6: the bill, two model choices and unseen branches
+
+| Folder | Branch | Stop | Steps | Calls (errors) | USD | Covered | Fixed |
+|---|---|---|---|---|---|---|---|
+| s6-reader | feat/coupon-stacking | done | 2 | 1 (0) | 0.00246 | 4/4 | 0 |
+| s6-reader | feat/review-moderation | done | 2 | 1 (0) | 0.00377 | 7/7 | 0 |
+| s6-reader | fix/stock-race | done | 2 | 1 (0) | 0.00250 | 4/4 | 0 |
+| s6-split | feat/coupon-stacking | done | 2 | 1 (0) | 0.00651 | 4/4 | 0 |
+| s6-split | feat/review-moderation | output cap reached | 2 | 1 (0) | 0.02258 | 0/7 | 0 |
+| s6-split | fix/stock-race | done | 2 | 1 (0) | 0.00759 | 4/4 | 0 |
+| s6-unseen | feat/gift-cards | done | 3 | 5 (0) | 0.00901 | 11/12 | 0 |
+| s6-unseen | feat/shipping-zones | done | 4 | 3 (0) | 0.00486 | 2/2 | 0 |
+| app | feat/shipping-zones | done | 4 | 3 (0) | 0.00455 | 2/2 | 0 |

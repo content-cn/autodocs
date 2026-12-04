@@ -18,3 +18,5 @@ Rules learned so far:
 6. **An engine brings its own limits.** The LangChain engine applies only the
    step cap. Token budget, time limit, give-up and the failure switch belong to
    the hand loop.
+7. **Half an answer is no answer.** If the answer is cut off at the output
+   cap, the run ends with "output cap reached". Thinking counts toward the cap.
