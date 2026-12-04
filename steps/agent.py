@@ -1,6 +1,6 @@
-"""The agent loop, written by hand: think, act, look at the result, repeat. No tools yet."""
+"""The agent loop, written by hand: think, act, run the tools, look at the results, repeat."""
 
-# Section 4.4: the finished loop with tools: it runs every call
+# Section 3.4: the finished loop with tools: it runs every call
 # and sends all the results back.
 
 import argparse  # NEW: reads the command line

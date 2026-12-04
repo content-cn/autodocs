@@ -1,4 +1,4 @@
-"""Section 6.1: a lost result: one of the model's calls never gets its answer back."""
+"""Section 5.1: a lost result: one of the model's calls never gets its answer back."""
 
 from agent import run_loop
 from llm import API_KEY, MODEL_NAME, GeminiClient, cost_usd

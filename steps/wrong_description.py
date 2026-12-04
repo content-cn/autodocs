@@ -1,4 +1,4 @@
-"""Section 5.3: a description that is not true, tried with the model."""
+"""Section 4.3: a description that is not true, tried with the model."""
 
 from dataclasses import replace
 

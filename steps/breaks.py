@@ -1,4 +1,4 @@
-"""Section 5.2: break show_line on purpose, without a model: what does code catch?"""
+"""Section 4.2: break show_line on purpose, without a model: what does code catch?"""
 
 import json
 
