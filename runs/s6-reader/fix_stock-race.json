@@ -1,0 +1,109 @@
+{
+  "branch": "fix/stock-race",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "engine": "hand",
+  "writer_model": null,
+  "seconds": 8.3,
+  "finished_at": "2026-12-04T09:31:28+00:00",
+  "stop_reason": "done",
+  "steps": 2,
+  "tool_calls": 1,
+  "tool_errors": 0,
+  "limits": {
+    "max_steps": 12,
+    "budget_tokens": 60000,
+    "max_seconds": 300
+  },
+  "usage": {
+    "input_tokens": 3860,
+    "output_tokens": 539,
+    "thinking_tokens": 0,
+    "cached_tokens": 0
+  },
+  "cost_usd": 0.002505,
+  "usage_by_model": {
+    "gemini-3.5-flash-lite": {
+      "input_tokens": 3860,
+      "output_tokens": 539,
+      "thinking_tokens": 0,
+      "cached_tokens": 0
+    }
+  },
+  "markdown": "# fix(stock): prevent stock race conditions and release failed payment holds immediately\n\nThis branch fixes a concurrency bug during checkout stock reservation by executing a conditional UPDATE in the database. It also changes failed or gateway-error payment flows to release reserved stock immediately instead of waiting for the 15-minute TTL expiry.\n\n## Changes\n- Replaced separate stock check and write operations with a single conditional UPDATE statement in `try_reserve` to prevent race conditions during parallel checkouts.\n- Updated `record_failed_payment` to immediately release order stock holds upon payment failure or gateway error.\n- Updated and expanded test cases to verify immediate hold release on declined/failed payments and concurrent stock updates.\n\n## Functions\n- `shoplite/services/checkout.py::record_failed_payment` (implemented): Releases order stock holds, sets order status to payment failed, and saves the payment attempt.\n- `shoplite/services/stock.py::try_reserve` (implemented): Attempts to hold units in one conditional UPDATE and returns True if successful, False otherwise.\n- `shoplite/services/stock.py::reserve_for_order` (implemented): Holds stock for every line of an order using conditional updates or raises OutOfStock.\n- `shoplite/services/stock.py::release_order_holds` (implemented): Releases all held stock entries for a given order unless the reservation leak fault is enabled.\n\n## Could not determine\n- Nothing.\n\n## Release note\nFix race condition during concurrent checkouts by using a single conditional database update, and release stock holds immediately when a payment fails or times out.\n",
+  "changed": {
+    "functions": [
+      "shoplite/services/checkout.py::record_failed_payment",
+      "shoplite/services/stock.py::try_reserve",
+      "shoplite/services/stock.py::reserve_for_order",
+      "shoplite/services/stock.py::release_order_holds"
+    ],
+    "unparseable": []
+  },
+  "corrections": [],
+  "writeup": {
+    "title": "fix(stock): prevent stock race conditions and release failed payment holds immediately",
+    "summary": "This branch fixes a concurrency bug during checkout stock reservation by executing a conditional UPDATE in the database. It also changes failed or gateway-error payment flows to release reserved stock immediately instead of waiting for the 15-minute TTL expiry.",
+    "changes": [
+      "Replaced separate stock check and write operations with a single conditional UPDATE statement in `try_reserve` to prevent race conditions during parallel checkouts.",
+      "Updated `record_failed_payment` to immediately release order stock holds upon payment failure or gateway error.",
+      "Updated and expanded test cases to verify immediate hold release on declined/failed payments and concurrent stock updates."
+    ],
+    "functions": [
+      {
+        "path": "shoplite/services/checkout.py",
+        "function": "record_failed_payment",
+        "body": "implemented",
+        "what_it_does": "Releases order stock holds, sets order status to payment failed, and saves the payment attempt.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/stock.py",
+        "function": "try_reserve",
+        "body": "implemented",
+        "what_it_does": "Attempts to hold units in one conditional UPDATE and returns True if successful, False otherwise.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/stock.py",
+        "function": "reserve_for_order",
+        "body": "implemented",
+        "what_it_does": "Holds stock for every line of an order using conditional updates or raises OutOfStock.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/stock.py",
+        "function": "release_order_holds",
+        "body": "implemented",
+        "what_it_does": "Releases all held stock entries for a given order unless the reservation leak fault is enabled.",
+        "docstring_updated": false
+      }
+    ],
+    "release_note": "Fix race condition during concurrent checkouts by using a single conditional database update, and release stock holds immediately when a payment fails or times out.",
+    "could_not_determine": []
+  },
+  "docstrings": {
+    "shoplite/services/checkout.py::record_failed_payment": {
+      "status": "unchanged",
+      "docstring": "Mark the order failed and save the payment attempt."
+    },
+    "shoplite/services/stock.py::try_reserve": {
+      "status": "unchanged",
+      "docstring": "Hold units in one conditional UPDATE; False if there is not enough stock."
+    },
+    "shoplite/services/stock.py::reserve_for_order": {
+      "status": "unchanged",
+      "docstring": "Hold stock for every line of an order, or raise OutOfStock."
+    },
+    "shoplite/services/stock.py::release_order_holds": {
+      "status": "unchanged",
+      "docstring": "Give back all of an order's held stock (skipped under the leak fault)."
+    }
+  },
+  "docstring_patch": "",
+  "trace": [
+    "step 1 \u00b7 read_diff({}) \u2192 {'result': 'diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex 08226a9..d\u2026",
+    "step 1 \u00b7 1 tool call(s) \u00b7 656 in / 10 out (0 thinking)",
+    "step 2 \u00b7 final answer \u00b7 3,204 in / 529 out (0 thinking)"
+  ]
+}

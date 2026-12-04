@@ -1,0 +1,148 @@
+{
+  "branch": "feat/review-moderation",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "engine": "hand",
+  "writer_model": null,
+  "seconds": 5.6,
+  "finished_at": "2026-12-04T09:30:59+00:00",
+  "stop_reason": "done",
+  "steps": 2,
+  "tool_calls": 1,
+  "tool_errors": 0,
+  "limits": {
+    "max_steps": 12,
+    "budget_tokens": 60000,
+    "max_seconds": 300
+  },
+  "usage": {
+    "input_tokens": 5797,
+    "output_tokens": 811,
+    "thinking_tokens": 0,
+    "cached_tokens": 0
+  },
+  "cost_usd": 0.003767,
+  "usage_by_model": {
+    "gemini-3.5-flash-lite": {
+      "input_tokens": 5797,
+      "output_tokens": 811,
+      "thinking_tokens": 0,
+      "cached_tokens": 0
+    }
+  },
+  "markdown": "# feat(reviews): add review moderation flags and hidden status\n\nThis branch introduces customer review moderation by adding a `review_flags` table and a `status` column to reviews. Customers can flag reviews with valid reasons; three flags automatically hide a review from public listings, and administrators can view and manage hidden reviews.\n\n## Changes\n- Added Alembic migration 0004 introducing the `review_flags` table and `status` column on `reviews`.\n- Added `ReviewFlag` model and `status` field to the `Review` model.\n- Added `POST /reviews/<id>/flag` endpoint for authenticated users to report reviews.\n- Added `GET /reviews/hidden` admin-only endpoint to list hidden reviews.\n- Updated public review queries and rating summary calculation to exclude hidden reviews.\n- Added business logic for flag validation, single-flag-per-user enforcement, and automatic hiding upon reaching three flags.\n\n## Functions\n- `shoplite/api/reviews.py::flag_review` (implemented): Flags a review with a reason given in the request body and returns its updated status and flag count.\n- `shoplite/api/reviews.py::list_hidden_reviews` (implemented): Lists reviews hidden by flags for authenticated administrators with pagination.\n- `shoplite/services/reviews.py::review_query` (implemented): Returns a query for published reviews of a product ordered by newest first.\n- `shoplite/services/reviews.py::rating_summary` (implemented): Computes the review count and average rating for a product considering only published reviews.\n- `shoplite/services/reviews.py::flag_review` (implemented): Validates the flag reason, checks permissions, records the user's flag on the review, and hides the review if the flag threshold is met.\n- `shoplite/services/reviews.py::hidden_review_query` (implemented): Returns a query for hidden reviews ordered by ID ascending.\n- `shoplite/services/reviews.py::score_review_text` (empty): Stub function for moderation scoring.\n\n## Could not determine\n- Nothing.\n\n## Release note\nCustomers can flag reviews (`POST /reviews/<id>/flag`). Three flags hide a review; admins list hidden reviews at `GET /reviews/hidden`.\n",
+  "changed": {
+    "functions": [
+      "shoplite/api/reviews.py::flag_review",
+      "shoplite/api/reviews.py::list_hidden_reviews",
+      "shoplite/services/reviews.py::review_query",
+      "shoplite/services/reviews.py::rating_summary",
+      "shoplite/services/reviews.py::flag_review",
+      "shoplite/services/reviews.py::hidden_review_query",
+      "shoplite/services/reviews.py::score_review_text"
+    ],
+    "unparseable": []
+  },
+  "corrections": [],
+  "writeup": {
+    "title": "feat(reviews): add review moderation flags and hidden status",
+    "summary": "This branch introduces customer review moderation by adding a `review_flags` table and a `status` column to reviews. Customers can flag reviews with valid reasons; three flags automatically hide a review from public listings, and administrators can view and manage hidden reviews.",
+    "changes": [
+      "Added Alembic migration 0004 introducing the `review_flags` table and `status` column on `reviews`.",
+      "Added `ReviewFlag` model and `status` field to the `Review` model.",
+      "Added `POST /reviews/<id>/flag` endpoint for authenticated users to report reviews.",
+      "Added `GET /reviews/hidden` admin-only endpoint to list hidden reviews.",
+      "Updated public review queries and rating summary calculation to exclude hidden reviews.",
+      "Added business logic for flag validation, single-flag-per-user enforcement, and automatic hiding upon reaching three flags."
+    ],
+    "functions": [
+      {
+        "path": "shoplite/api/reviews.py",
+        "function": "flag_review",
+        "body": "implemented",
+        "what_it_does": "Flags a review with a reason given in the request body and returns its updated status and flag count.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/api/reviews.py",
+        "function": "list_hidden_reviews",
+        "body": "implemented",
+        "what_it_does": "Lists reviews hidden by flags for authenticated administrators with pagination.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "review_query",
+        "body": "implemented",
+        "what_it_does": "Returns a query for published reviews of a product ordered by newest first.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "rating_summary",
+        "body": "implemented",
+        "what_it_does": "Computes the review count and average rating for a product considering only published reviews.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "flag_review",
+        "body": "implemented",
+        "what_it_does": "Validates the flag reason, checks permissions, records the user's flag on the review, and hides the review if the flag threshold is met.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "hidden_review_query",
+        "body": "implemented",
+        "what_it_does": "Returns a query for hidden reviews ordered by ID ascending.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/reviews.py",
+        "function": "score_review_text",
+        "body": "empty",
+        "what_it_does": "Stub function for moderation scoring.",
+        "docstring_updated": false
+      }
+    ],
+    "release_note": "Customers can flag reviews (`POST /reviews/<id>/flag`). Three flags hide a review; admins list hidden reviews at `GET /reviews/hidden`.",
+    "could_not_determine": []
+  },
+  "docstrings": {
+    "shoplite/api/reviews.py::flag_review": {
+      "status": "unchanged",
+      "docstring": "Flag a review: {\"reason\": \"spam\"}."
+    },
+    "shoplite/api/reviews.py::list_hidden_reviews": {
+      "status": "unchanged",
+      "docstring": "List reviews hidden by flags (admins only)."
+    },
+    "shoplite/services/reviews.py::review_query": {
+      "status": "unchanged",
+      "docstring": "Reviews for a product, newest first."
+    },
+    "shoplite/services/reviews.py::rating_summary": {
+      "status": "unchanged",
+      "docstring": "Average rating and review count."
+    },
+    "shoplite/services/reviews.py::flag_review": {
+      "status": "unchanged",
+      "docstring": "Record a flag; the third flag hides the review."
+    },
+    "shoplite/services/reviews.py::hidden_review_query": {
+      "status": "unchanged",
+      "docstring": "Hidden reviews, oldest first."
+    },
+    "shoplite/services/reviews.py::score_review_text": {
+      "status": "missing",
+      "docstring": null
+    }
+  },
+  "docstring_patch": "",
+  "trace": [
+    "step 1 \u00b7 read_diff({}) \u2192 {'result': 'diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex 08226a9..3\u2026",
+    "step 1 \u00b7 1 tool call(s) \u00b7 657 in / 10 out (0 thinking)",
+    "step 2 \u00b7 final answer \u00b7 5,140 in / 801 out (0 thinking)"
+  ]
+}

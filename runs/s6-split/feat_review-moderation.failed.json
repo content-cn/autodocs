@@ -1,0 +1,91 @@
+{
+  "branch": "feat/review-moderation",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "engine": "hand",
+  "writer_model": "gemini-3.6-flash",
+  "seconds": 33.2,
+  "finished_at": "2026-12-04T09:33:09+00:00",
+  "stop_reason": "output cap reached",
+  "steps": 2,
+  "tool_calls": 1,
+  "tool_errors": 0,
+  "limits": {
+    "max_steps": 12,
+    "budget_tokens": 60000,
+    "max_seconds": 300
+  },
+  "usage": {
+    "input_tokens": 10594,
+    "output_tokens": 1071,
+    "thinking_tokens": 3784,
+    "cached_tokens": 0
+  },
+  "cost_usd": 0.022576,
+  "usage_by_model": {
+    "gemini-3.5-flash-lite": {
+      "input_tokens": 5797,
+      "output_tokens": 774,
+      "thinking_tokens": 0,
+      "cached_tokens": 0
+    },
+    "gemini-3.6-flash": {
+      "input_tokens": 4797,
+      "output_tokens": 297,
+      "thinking_tokens": 3784,
+      "cached_tokens": 0
+    }
+  },
+  "markdown": null,
+  "changed": {
+    "functions": [
+      "shoplite/api/reviews.py::flag_review",
+      "shoplite/api/reviews.py::list_hidden_reviews",
+      "shoplite/services/reviews.py::review_query",
+      "shoplite/services/reviews.py::rating_summary",
+      "shoplite/services/reviews.py::flag_review",
+      "shoplite/services/reviews.py::hidden_review_query",
+      "shoplite/services/reviews.py::score_review_text"
+    ],
+    "unparseable": []
+  },
+  "corrections": [],
+  "writeup": null,
+  "docstrings": {
+    "shoplite/api/reviews.py::flag_review": {
+      "status": "unchanged",
+      "docstring": "Flag a review: {\"reason\": \"spam\"}."
+    },
+    "shoplite/api/reviews.py::list_hidden_reviews": {
+      "status": "unchanged",
+      "docstring": "List reviews hidden by flags (admins only)."
+    },
+    "shoplite/services/reviews.py::review_query": {
+      "status": "unchanged",
+      "docstring": "Reviews for a product, newest first."
+    },
+    "shoplite/services/reviews.py::rating_summary": {
+      "status": "unchanged",
+      "docstring": "Average rating and review count."
+    },
+    "shoplite/services/reviews.py::flag_review": {
+      "status": "unchanged",
+      "docstring": "Record a flag; the third flag hides the review."
+    },
+    "shoplite/services/reviews.py::hidden_review_query": {
+      "status": "unchanged",
+      "docstring": "Hidden reviews, oldest first."
+    },
+    "shoplite/services/reviews.py::score_review_text": {
+      "status": "missing",
+      "docstring": null
+    }
+  },
+  "docstring_patch": "",
+  "trace": [
+    "step 1 \u00b7 read_diff({}) \u2192 {'result': 'diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex 08226a9..3\u2026",
+    "step 1 \u00b7 1 tool call(s) \u00b7 657 in / 10 out (0 thinking)",
+    "step 2 \u00b7 reading done (gemini-3.5-flash-lite) \u00b7 5,140 in / 764 out (0 thinking)",
+    "step 2 \u00b7 answer cut off at the output cap \u00b7 4,797 in / 297 out (3,784 thinking)"
+  ]
+}
