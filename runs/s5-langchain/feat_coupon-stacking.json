@@ -1,0 +1,104 @@
+{
+  "branch": "feat/coupon-stacking",
+  "base": "main",
+  "model": "gemini-3.5-flash-lite",
+  "engine": "langchain",
+  "seconds": 11.2,
+  "finished_at": "2026-12-04T09:22:40+00:00",
+  "stop_reason": "done",
+  "steps": 3,
+  "tool_calls": 3,
+  "tool_errors": 0,
+  "limits": {
+    "max_steps": 12,
+    "budget_tokens": 60000,
+    "max_seconds": 300
+  },
+  "usage": {
+    "input_tokens": 9257,
+    "output_tokens": 650
+  },
+  "cost_usd": 0.004402,
+  "changed": {
+    "functions": [
+      "shoplite/services/coupons.py::kind_already_applied",
+      "shoplite/services/coupons.py::apply_coupon",
+      "shoplite/services/pricing.py::quote_cart",
+      "shoplite/services/pricing.py::stack_discounts"
+    ],
+    "unparseable": []
+  },
+  "corrections": [],
+  "writeup": {
+    "title": "feat(coupons): allow stacking one percent and one flat coupon",
+    "summary": "This branch updates coupon rules and pricing logic to allow customers to apply up to two coupons per cart, specifically one percent coupon and one flat coupon. Percent coupons are evaluated first against the subtotal, and flat coupons are applied to the remaining amount. Duplicate coupon kinds and duplicate coupon IDs are disallowed.",
+    "changes": [
+      "Increased MAX_COUPONS_PER_ORDER from 1 to 2.",
+      "Added kind_already_applied helper to check if a coupon kind is already attached to a cart.",
+      "Updated apply_coupon to reject carts containing multiple coupons of the same kind or exceeding the maximum coupon limit.",
+      "Added stack_discounts in pricing to sort and apply percent coupons before flat coupons.",
+      "Updated quote_cart to use stack_discounts for calculating cart discounts.",
+      "Added and updated test suites covering coupon stacking behavior and validation."
+    ],
+    "functions": [
+      {
+        "path": "shoplite/services/coupons.py",
+        "function": "kind_already_applied",
+        "body": "implemented",
+        "what_it_does": "Returns True if the cart already contains an applied coupon of the given kind.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/coupons.py",
+        "function": "apply_coupon",
+        "body": "implemented",
+        "what_it_does": "Attaches a valid coupon to the user's cart after checking duplication limits and redeemability.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/pricing.py",
+        "function": "quote_cart",
+        "body": "implemented",
+        "what_it_does": "Calculates the price quote for a cart including stacked coupon discounts and shipping.",
+        "docstring_updated": false
+      },
+      {
+        "path": "shoplite/services/pricing.py",
+        "function": "stack_discounts",
+        "body": "implemented",
+        "what_it_does": "Orders applied coupons to evaluate percent coupons first and flat coupons on the remaining subtotal.",
+        "docstring_updated": false
+      }
+    ],
+    "release_note": "Orders can now use two coupons: one percent and one flat. Percent coupons apply first.",
+    "could_not_determine": []
+  },
+  "docstrings": {
+    "shoplite/services/coupons.py::kind_already_applied": {
+      "status": "unchanged",
+      "docstring": "True if the cart already has a coupon of this kind."
+    },
+    "shoplite/services/coupons.py::apply_coupon": {
+      "status": "unchanged",
+      "docstring": "Attach a coupon to the user's cart after checking it."
+    },
+    "shoplite/services/pricing.py::quote_cart": {
+      "status": "unchanged",
+      "docstring": "Work out what this cart costs right now."
+    },
+    "shoplite/services/pricing.py::stack_discounts": {
+      "status": "unchanged",
+      "docstring": "Apply percent coupons first, then flat ones to what is left."
+    }
+  },
+  "docstring_patch": "",
+  "trace": [
+    "step 1 \u00b7 model \u00b7 read_diff",
+    "step 1 \u00b7 read_diff \u2192 {\"result\": \"diff --git a/CHANGELOG.md b/CHANGELOG.md\\nindex \u2026",
+    "step 2 \u00b7 model \u00b7 open_file, open_file",
+    "step 2 \u00b7 open_file \u2192 {\"result\": \"shoplite/services/coupons.py lines 1-100 of 107\\\u2026",
+    "step 2 \u00b7 open_file \u2192 {\"result\": \"shoplite/services/pricing.py lines 1-61 of 61\\n \u2026",
+    "step 3 \u00b7 model \u00b7 answer",
+    "finished in 10.7 s \u00b7 done"
+  ]
+}
