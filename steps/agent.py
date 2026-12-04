@@ -1,10 +1,11 @@
 """The agent loop, written by hand: think, act, look at the result, repeat. No tools yet."""
 
-# Section 2.4, the finished agent.py. CHANGED: the module
-# docstring above. NEW: main(), so it runs from the command line.
-# REMOVED: the scripted try-it block.
+# Section 3.3, the finished agent.py. CHANGED: one line
+# in honest_ticket_check: an answer that says there is no ticket
+# is done.
 
 import argparse  # NEW: reads the command line
+import re  # NEW: regular expressions, to find tickets
 import sys  # NEW
 from collections.abc import Callable
 from pathlib import Path  # NEW: reads the attached file
@@ -33,6 +34,27 @@ def answer_given(text: str) -> bool:
 
 # CHANGED: a log parameter (print by default; a test can silence
 # it), and a third return value: the total usage of the run.
+# NEW: builds a done check for one source text (here, the diff).
+def honest_ticket_check(source: str) -> Callable[[str], bool]:
+    """Done check with an honest exit: cited tickets must be in the source, or none claimed."""
+
+    # The check itself: the loop calls it with each ANSWER.
+    def is_done(text: str) -> bool:
+        """True if it cites tickets, all in the source."""
+        # Every JIRA-<digits> the answer mentions.
+        cited = re.findall(r"\bJIRA-\d+\b", text)
+
+        if cited:
+            # An invented ticket isn't in the source, so it fails.
+            return all(ticket in source for ticket in cited)
+
+        # CHANGED (was: return False): the honest exit.
+        # Saying there is no ticket now counts as done.
+        return "No ticket is referenced" in text
+
+    return is_done
+
+
 def run_loop(
     client: ModelClient,
     goal: str,
