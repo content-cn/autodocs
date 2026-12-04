@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel, ValidationError
 
 from llm import Message, ModelClient, ModelError, Usage, cost_usd  # CHANGED
-from tools import FailureInjector, Tool, run_tool  # CHANGED
+from tools import FailureInjector, Tool, run_tool
+from tracing import Tracer  # NEW
 
 SYSTEM_PROMPT = """You are AutoDocs. You document a finished branch of a Python repository.
 Work in this order: read the diff; open any file you need to understand code the diff uses
@@ -52,6 +53,7 @@ class RunResult:
     tool_calls: int = 0
     tool_errors: int = 0  # NEW
     trace: list[str] = field(default_factory=list)
+    usage_by_model: dict[str, Usage] = field(default_factory=dict)  # NEW
 
 
 def short(value, limit: int = 80) -> str:
@@ -60,10 +62,30 @@ def short(value, limit: int = 80) -> str:
     return text if len(text) <= limit else text[:limit] + "…"
 
 
-# NEW: a note added to the instructions on every turn.
+# NEW: the token counts of one call, as text.
+def token_text(used: Usage) -> str:
+    """For example: 3,118 in / 550 out (200 thinking)."""
+    return (f"{used.input_tokens:,} in / {used.output_tokens:,} out "
+            f"({used.thinking_tokens:,} thinking)")
+
+
+# NEW: a short copy of the conversation, for the trace.
+def for_trace(history: list[Message], limit: int = 1500) -> list[dict]:
+    """The conversation, with long texts cut."""
+    return [
+        {
+            "role": m.role,
+            "text": m.text[:limit],
+            "tool_results": [str(r["result"])[:limit] for r in m.tool_results],
+        }
+        for m in history
+    ]
+
+
+# A note added to the instructions on every turn.
 def budget_line(usage: Usage, limits: Limits, step: int, failed_rounds: int) -> str:
     """Tell the model what is left, and nudge it if tools keep failing."""
-    used = usage.input_tokens + usage.output_tokens
+    used = usage.input_tokens + usage.output_tokens + usage.thinking_tokens  # CHANGED
     line = (f"\n\nBudget: {used:,} of {limits.budget_tokens:,} tokens used; "
             f"step {step} of {limits.max_steps}.")
     if failed_rounds >= FAILED_ROUNDS_BEFORE_NUDGE:
@@ -75,8 +97,13 @@ def budget_line(usage: Usage, limits: Limits, step: int, failed_rounds: int) -> 
 def run_agent(client: ModelClient, goal: str, tools: list[Tool],
               output_schema: type[BaseModel], limits: Limits | None = None,  # CHANGED
               failures: FailureInjector | None = None,  # NEW
-              log: Callable[[str], None] = print) -> RunResult:
-    """Run the loop until it answers, or a step, token or time ceiling is reached."""
+              log: Callable[[str], None] = print,
+              writer: ModelClient | None = None,  # NEW
+              tracer: Tracer | None = None) -> RunResult:  # NEW
+    """Run the loop until it answers, or a step, token or time ceiling is reached.
+
+    With a writer, the first model reads and the writer writes the final answer.
+    """
     # CHANGED: the run ends when the answer fits output_schema (done), when a
     # step, token or time ceiling is reached, or when the model call fails.
     limits = limits or Limits()
@@ -86,21 +113,46 @@ def run_agent(client: ModelClient, goal: str, tools: list[Tool],
     history = [Message(role="user", text=goal)]
     tools_by_name = {tool.name: tool for tool in tools}
     usage, trace, tool_calls = Usage(), [], 0
-    tool_errors = 0  # NEW
+    tool_errors = 0
+    tracer = tracer or Tracer(enabled=False)  # NEW
+    by_model: dict[str, Usage] = {}  # NEW
 
     def note(line: str) -> None:
         """Record a trace line and show it."""
         trace.append(line)
         log(line)
 
+    # NEW: add a call's tokens to the total and to its model.
+    def count(model: str, used: Usage) -> None:
+        """Keep a bill for each model."""
+        usage.add(used)
+        by_model.setdefault(model, Usage()).add(used)
+
+    # NEW: every model call goes through here, so none is missed.
+    def ask(model_client: ModelClient, system: str, offered: list, step: int):
+        """One model call, recorded in the trace with its usage and cost."""
+        with tracer.model_call(model_client.model, step) as entry:
+            reply = model_client.reply(system, history, offered, output_schema)
+            used = reply.usage
+            entry.update(
+                input=for_trace(history),
+                output=reply.text or [c.name for c in reply.tool_calls],
+                usage_details={"input": used.input_tokens,
+                               "output": used.output_tokens + used.thinking_tokens},
+                cost_details={"total": cost_usd(model_client.model, used)},
+            )
+        return reply
+
     def result(writeup, reason: str, step: int) -> RunResult:
         """Package the run's outcome."""
-        return RunResult(writeup, reason, step, usage, cost_usd(client.model, usage),
-                         tool_calls, tool_errors, trace)  # CHANGED
+        cost = sum(cost_usd(m, u) for m, u in by_model.items())  # CHANGED
+        return RunResult(writeup, reason, step, usage, cost,
+                         tool_calls, tool_errors, trace, by_model)
 
     for step in range(1, limits.max_steps + 1):  # CHANGED
         # NEW: check the ceilings before spending anything more.
-        if usage.input_tokens + usage.output_tokens >= limits.budget_tokens:
+        spent = usage.input_tokens + usage.output_tokens + usage.thinking_tokens
+        if spent >= limits.budget_tokens:  # CHANGED
             reason = f"token budget of {limits.budget_tokens:,} spent"
             return result(None, reason, step - 1)
         if time.monotonic() - started >= limits.max_seconds:
@@ -112,13 +164,27 @@ def run_agent(client: ModelClient, goal: str, tools: list[Tool],
         # CHANGED: add the budget line; a failed model call ends the run.
         try:
             system = SYSTEM_PROMPT + budget_line(usage, limits, step, failed_rounds)
-            reply = client.reply(system, history, tools, output_schema)
+            reply = ask(client, system, tools, step)  # CHANGED
         except ModelError as exc:
             note(f"step {step} · model call failed: {exc}")
             return result(None, f"model error: {type(exc).__name__}", step)
-        usage.add(reply.usage)
+        count(client.model, reply.usage)  # CHANGED
+        tokens = token_text(reply.usage)  # CHANGED
+        # NEW: reading is done; a stronger model writes the answer.
+        if not reply.tool_calls and writer is not None:
+            note(f"step {step} · reading done ({client.model}) · {tokens}")
+            try:
+                reply = ask(writer, SYSTEM_PROMPT, [], step)
+            except ModelError as exc:
+                note(f"step {step} · writer call failed: {exc}")
+                return result(None, f"model error: {type(exc).__name__}", step)
+            count(writer.model, reply.usage)
+            tokens = token_text(reply.usage)
         history.append(reply.message)
-        tokens = f"{reply.usage.input_tokens:,} in / {reply.usage.output_tokens:,} out"
+        # NEW: half an answer is no answer.
+        if reply.cut_off:
+            note(f"step {step} · answer cut off at the output cap · {tokens}")
+            return result(None, "output cap reached", step)
         if not reply.tool_calls:
             note(f"step {step} · final answer · {tokens}")
             try:
@@ -133,7 +199,8 @@ def run_agent(client: ModelClient, goal: str, tools: list[Tool],
             else:
                 outcome = run_tool(tools_by_name, call.name, call.args)
             tool_calls += 1
-            tool_errors += "error" in outcome  # NEW
+            tool_errors += "error" in outcome
+            tracer.tool_call(call.name, call.args, outcome)  # NEW
             note(f"step {step} · {call.name}({short(call.args, 60)}) → {short(outcome, 70)}")
             results.append({"id": call.id, "name": call.name, "result": outcome})
         # NEW: count the rounds in which nothing worked.
