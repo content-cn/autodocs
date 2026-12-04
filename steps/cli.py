@@ -3,18 +3,32 @@
 import argparse
 import json
 import logging
+import subprocess  # NEW
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 from agent import run_agent
-from config import API_KEY, MODEL_NAME, RUNS_DIR, SHOPLITE_REPO, WORK_ROOT
+# CHANGED: validate also needs the price list.
+from config import (
+    API_KEY,
+    MODEL_NAME,
+    PRICES_USD_PER_MILLION,
+    RUNS_DIR,
+    SHOPLITE_REPO,
+    WORK_ROOT,
+)
 from llm import GeminiClient
 from repo_tools import Workspace, make_repo_tools
 from writeup import Writeup
 
 GOAL = ("Document the branch '{branch}' (compared with '{base}'): write the pull request "
         "write-up and fix any missing or wrong docstrings of the functions it changes.")
+
+
+# NEW: a problem found before the run starts.
+class InputError(Exception):
+    """The run would fail before it starts; caught before any money is spent."""
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -26,6 +40,37 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--max-steps", type=int, default=12, help="hard step cap")
     parser.add_argument("--out", default=str(RUNS_DIR), help="folder for run records")
     return parser.parse_args(argv)
+
+
+# NEW: everything that can be checked without calling the model.
+def validate(args: argparse.Namespace, api_key: str, model: str) -> None:
+    """Raise InputError if this run cannot succeed."""
+    if not api_key:
+        raise InputError("GEMINI_API_KEY is not set (put it in .env)")
+    if model not in PRICES_USD_PER_MILLION:
+        raise InputError(f"no price recorded for {model}")
+    if args.max_steps < 1:
+        raise InputError("--max-steps must be at least 1")
+    repo = Path(args.repo)
+    if not (repo / ".git").exists():
+        raise InputError(f"{repo} is not a git repository")
+    # Ask git whether both branches exist.
+    for ref in (args.branch, args.base):
+        found = subprocess.run(
+            ["git", "rev-parse", "--verify", "--quiet", ref],
+            cwd=repo,
+            capture_output=True,
+        )
+        if found.returncode != 0:
+            raise InputError(f"branch '{ref}' does not exist in {repo}")
+    # git diff --quiet ends with 0 when there is nothing different.
+    diff = subprocess.run(
+        ["git", "diff", "--quiet", f"{args.base}...{args.branch}"], cwd=repo
+    )
+    if diff.returncode == 0:
+        raise InputError(
+            f"'{args.branch}' has no changes compared with '{args.base}'"
+        )
 
 
 def to_markdown(branch: str, writeup: Writeup) -> str:
@@ -46,8 +91,11 @@ def main(argv: list[str] | None = None) -> int:
     """Run AutoDocs on one branch and save the run record."""
     args = parse_args(argv)
     logging.getLogger("google_genai.types").setLevel(logging.ERROR)  # SDK chatter on tool turns
-    if not API_KEY:
-        print("GEMINI_API_KEY is not set (put it in .env)", file=sys.stderr)
+    # CHANGED: one place checks everything before the run starts.
+    try:
+        validate(args, API_KEY, MODEL_NAME)
+    except InputError as exc:
+        print(f"Not started: {exc}", file=sys.stderr)
         return 2
     safe_name = args.branch.replace("/", "_")
     workspace = Workspace(args.repo, args.branch, args.base, WORK_ROOT / safe_name)
