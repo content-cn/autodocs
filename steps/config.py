@@ -13,6 +13,14 @@ load_dotenv()
 API_KEY = os.environ.get("GEMINI_API_KEY", "")
 MODEL_NAME = "gemini-3.5-flash-lite"
 
+# NEW: when a model call fails. Only 408 (timeout) and 5xx
+# (server trouble) are tried again. 400 and 429 are not listed.
+RETRY_STATUS_CODES = [408, 500, 502, 503, 504]
+RETRY_ATTEMPTS = 3  # including the first call
+REQUEST_TIMEOUT_S = 60  # for each attempt
+MAX_RATE_LIMIT_WAIT_S = 60  # longest wait we accept on a 429
+MAX_OUTPUT_TOKENS = 4096  # hard cap on one answer
+
 # Dollars per 1M tokens, from
 # https://ai.google.dev/gemini-api/docs/pricing (checked
 # 2026-11-13). Output prices include thinking tokens.
