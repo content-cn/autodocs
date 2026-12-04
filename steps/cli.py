@@ -20,7 +20,7 @@ from config import (
 )
 from llm import GeminiClient
 from repo_tools import Workspace, make_repo_tools
-from writeup import Writeup
+from writeup import Writeup, correct_against_facts  # CHANGED
 
 GOAL = ("Document the branch '{branch}' (compared with '{base}'): write the pull request "
         "write-up and fix any missing or wrong docstrings of the functions it changes.")
@@ -104,13 +104,22 @@ def main(argv: list[str] | None = None) -> int:
     print(f"AutoDocs · {args.branch} vs {args.base} · {MODEL_NAME} · cap {args.max_steps} steps")
     run = run_agent(client, goal, make_repo_tools(workspace), Writeup, args.max_steps)
 
+    # NEW: correct the write-up from facts before anything is saved.
+    changed = workspace.changed_functions()
+    corrections = []
+    if run.writeup:
+        corrections = correct_against_facts(run.writeup, changed["unparseable"])
+    for line in corrections:
+        print(f"corrected: {line}")
+
     record = {
         "branch": args.branch, "base": args.base, "model": MODEL_NAME,
         "finished_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "stop_reason": run.stop_reason, "steps": run.steps, "tool_calls": run.tool_calls,
         "tool_errors": run.tool_errors,  # NEW
         "usage": vars(run.usage), "cost_usd": round(run.cost_usd, 6),
-        "changed": workspace.changed_functions(),
+        "changed": changed,  # CHANGED
+        "corrections": corrections,  # NEW
         "writeup": run.writeup.model_dump() if run.writeup else None,
         "docstrings": workspace.docstring_status(),
         "docstring_patch": workspace.docstring_patch(), "trace": run.trace,

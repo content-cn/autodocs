@@ -98,7 +98,15 @@ def make_repo_tools(workspace: Workspace) -> list[Tool]:
         """Return the branch's full diff against the base branch. Call this first."""
         diff = workspace.git("diff", f"{workspace.base}...HEAD")
         if len(diff) > MAX_DIFF_CHARS:
-            return diff[:MAX_DIFF_CHARS] + f"\n[diff cut at {MAX_DIFF_CHARS} characters]"
+            diff = diff[:MAX_DIFF_CHARS] + f"\n[diff cut at {MAX_DIFF_CHARS} characters]"
+        # NEW: tell the model which changed files Python cannot load.
+        broken = [
+            f"{path} ({problem})"
+            for path in workspace.changed_files()
+            if (problem := parse_problem(workspace.resolve(path)))
+        ]
+        if broken:
+            diff += "\n[NOTE: these changed files do not parse: " + "; ".join(broken) + "]"
         return diff
 
     def open_file(path: str, start_line: int = 1, end_line: int = 200) -> str:
@@ -111,7 +119,11 @@ def make_repo_tools(workspace: Workspace) -> list[Tool]:
         start = max(start_line, 1)
         end = min(end_line, start + MAX_LINES_PER_READ - 1, len(lines))
         numbered = [f"{n:5d}  {lines[n - 1]}" for n in range(start, end + 1)]
-        return f"{path} lines {start}-{end} of {len(lines)}\n" + "\n".join(numbered)
+        # CHANGED: the header says so if the file does not parse.
+        header = f"{path} lines {start}-{end} of {len(lines)}"
+        if problem := parse_problem(full):
+            header += f" [NOTE: this file does not parse: {problem}]"
+        return header + "\n" + "\n".join(numbered)
 
     # NEW: the tool that changes files, with the most checks.
     def write_docstring(path: str, function_name: str, docstring: str) -> str:
@@ -145,7 +157,19 @@ def make_repo_tools(workspace: Workspace) -> list[Tool]:
     return [Tool.from_function(f) for f in (read_diff, open_file, write_docstring)]
 
 
-# NEW: each function's code, ignoring its docstring.
+# NEW: Python's own parser says whether a file can be loaded.
+def parse_problem(path: Path | None) -> str | None:
+    """Return 'line N: message' if a Python file does not parse, else None."""
+    if path is None or path.suffix != ".py":
+        return None
+    try:
+        ast.parse(path.read_text())
+    except SyntaxError as exc:
+        return f"line {exc.lineno}: {exc.msg}"
+    return None
+
+
+# Each function's code, ignoring its docstring.
 def functions_in(source: str) -> dict[str, str]:
     """Map each function's qualified name to its code, ignoring its docstring."""
     found = {}
@@ -214,10 +238,11 @@ def set_docstring(source: str, node: ast.FunctionDef, docstring: str) -> str:
 
 
 if __name__ == "__main__":
+    # CHANGED: ask the parser about the broken branch.
     from config import SHOPLITE_REPO, WORK_ROOT
 
     workspace = Workspace(
-        str(SHOPLITE_REPO), "feat/coupon-stacking", "main", WORK_ROOT / "demo"
+        str(SHOPLITE_REPO), "chore/reports-refactor", "main", WORK_ROOT / "demo"
     )
-    for key, info in workspace.docstring_status().items():
-        print(f"{info['status']:9} {key}")
+    for path in workspace.changed_files():
+        print(path, "->", parse_problem(workspace.resolve(path)) or "parses")
